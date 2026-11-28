@@ -5,6 +5,8 @@ import type { ShotZone } from '@/features/shooting/domain/zones';
 import { personalBests } from '@/features/workouts/domain/workout';
 import { runMigrations } from '@/shared/db/migrate';
 import { migrations } from '@/shared/db/migrations';
+import { dayKey } from '@/features/training-plans/domain/plan';
+import { computeStreaks } from '../domain/streak';
 import { createAnalyticsRepository } from './analyticsRepository';
 
 // Hoisted above the imports by babel-jest.
@@ -96,16 +98,21 @@ async function setup() {
     return id;
   };
 
-  const workoutSession = (startedAt: string, sets: SeedSet[], options: { open?: boolean } = {}) => {
+  const workoutSession = (
+    startedAt: string,
+    sets: SeedSet[],
+    options: { open?: boolean; deleted?: boolean } = {},
+  ) => {
     const id = next();
     run(
-      `INSERT INTO workout_session (id, started_at, ended_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?)`,
+      `INSERT INTO workout_session (id, started_at, ended_at, created_at, updated_at, deleted_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
       id,
       startedAt,
       options.open ? null : startedAt,
       startedAt,
       startedAt,
+      options.deleted ? startedAt : null,
     );
     sets.forEach((set, i) => {
       const loggedAt = new Date(Date.parse(startedAt) + i * 1000).toISOString();
@@ -364,5 +371,75 @@ describe('analytics repository: liftBests', () => {
         maxReps: 4,
       },
     ]);
+  });
+});
+
+describe('analytics repository: activityTimesSince', () => {
+  /** A UTC instant in January 2026 with minutes, for the quarter-hour rounding. */
+  const M = (day: number, hour: number, minute: number, second = 0) =>
+    new Date(Date.UTC(2026, 0, day, hour, minute, second)).toISOString();
+
+  it('is empty for a new database', async () => {
+    const { repo } = await setup();
+    expect(await repo.activityTimesSince(FROM)).toEqual([]);
+  });
+
+  it('returns resolved shots and logged sets of live sessions, from the start on', async () => {
+    const { repo, shootingSession, workoutSession } = await setup();
+    shootingSession(T(3), ['made']); // before the window
+    shootingSession(T(6), ['missed']);
+    shootingSession(T(7), ['uncertain']); // not resolved
+    shootingSession(T(8), [{ result: 'made', deleted: true }]); // undone
+    shootingSession(T(9), ['made'], { deleted: true }); // session deleted
+    workoutSession(T(6, 18), [{ exerciseId: PLANK, durationS: 60 }]); // any kind of set counts
+    workoutSession(T(10), [{ exerciseId: SQUAT, reps: 5, weightKg: 100, deleted: true }]);
+    workoutSession(T(11), [{ exerciseId: PUSH_UP, reps: 10 }], { deleted: true });
+    workoutSession(T(4), [{ exerciseId: PUSH_UP, reps: 10 }]); // before the window
+    expect(await repo.activityTimesSince(FROM)).toEqual([T(6), T(6, 18)]);
+  });
+
+  it('rounds down to the quarter hour, without duplicates, oldest first', async () => {
+    const { repo, shootingSession, workoutSession } = await setup();
+    // Shots one second apart: 10:14:58, 10:14:59, 10:15:00, 10:15:01.
+    shootingSession(M(6, 10, 14, 58), ['made', 'missed', 'made', 'made']);
+    workoutSession(M(6, 10, 29, 59), [{ exerciseId: PUSH_UP, reps: 10 }]); // same quarter as 10:15
+    workoutSession(M(6, 23, 59, 59), [{ exerciseId: PUSH_UP, reps: 10 }]);
+    shootingSession(M(6, 9, 45), ['made']);
+    expect(await repo.activityTimesSince(FROM)).toEqual([
+      M(6, 9, 45),
+      M(6, 10, 0),
+      M(6, 10, 15),
+      M(6, 23, 45),
+    ]);
+  });
+
+  it('includes a time exactly at the start', async () => {
+    const { repo, shootingSession } = await setup();
+    shootingSession(FROM, ['made']);
+    expect(await repo.activityTimesSince(FROM)).toEqual([FROM]);
+  });
+
+  it('never moves a time across local midnight, so the streak sees the local days', async () => {
+    // The rounding is in UTC and the day is worked out in the phone's zone. That holds because every
+    // zone is a whole number of quarter hours from UTC (Nepal +5:45, Chatham +12:45, India +5:30);
+    // CI runs this file under such zones too (see .github/workflows/ci.yml).
+    const { repo, shootingSession, workoutSession } = await setup();
+    const local = (day: number, hour: number, minute: number, second: number, ms = 0) =>
+      new Date(2026, 0, day, hour, minute, second, ms).toISOString();
+    shootingSession(local(5, 23, 59, 59, 999), ['made']); // the last instant of Monday
+    shootingSession(local(6, 0, 0, 0), ['missed']); // the first instant of Tuesday
+    workoutSession(local(6, 0, 14, 59), [{ exerciseId: PUSH_UP, reps: 10 }]);
+    shootingSession(local(7, 23, 50, 0), ['made']); // late Wednesday
+    const times = await repo.activityTimesSince(T(1, 0));
+    expect(times.map((iso) => dayKey(new Date(iso)))).toEqual([
+      '2026-01-05',
+      '2026-01-06',
+      '2026-01-07',
+    ]);
+    expect(computeStreaks(times, new Date(2026, 0, 7, 23, 59))).toMatchObject({
+      status: 'activeToday',
+      currentStreak: 3,
+      bestStreak: 3,
+    });
   });
 });

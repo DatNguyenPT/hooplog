@@ -11,6 +11,7 @@ const mockRepo: jest.Mocked<AnalyticsRepository> = {
   zonedShotsBetween: jest.fn(),
   sessionResults: jest.fn(),
   liftBests: jest.fn(),
+  activityTimesSince: jest.fn(),
 };
 
 jest.mock('../data/analyticsRepository', () => ({
@@ -127,6 +128,13 @@ beforeEach(() => {
   mockRepo.zonedShotsBetween.mockResolvedValue([]);
   mockRepo.sessionResults.mockResolvedValue(sessions);
   mockRepo.liftBests.mockResolvedValue(lifts);
+  // Trained Tue 30 Dec, then Mon 5 to today, Wed 7 Jan: a 3-day streak, the best one.
+  mockRepo.activityTimesSince.mockResolvedValue([
+    at(2025, 12, 30, 10),
+    at(2026, 1, 5, 18),
+    at(2026, 1, 6, 10),
+    at(2026, 1, 7, 8),
+  ]);
 });
 
 afterEach(() => {
@@ -168,7 +176,7 @@ describe('Progress screen states', () => {
     expect(await screen.findByText('Summary')).toBeTruthy();
   });
 
-  it.each(['inputsBetween', 'sessionResults', 'liftBests'] as const)(
+  it.each(['inputsBetween', 'sessionResults', 'liftBests', 'activityTimesSince'] as const)(
     'shows the error state rather than partial data when %s fails',
     async (name) => {
       mockRepo[name].mockRejectedValueOnce(new Error('boom'));
@@ -635,10 +643,38 @@ describe('Progress screen, moving between weeks', () => {
     expect(screen.getByLabelText('Squat: 100 kg')).toBeTruthy();
   });
 
+  it('shows the current and best training streak with the personal bests', async () => {
+    await load();
+    expect(
+      screen.getByLabelText(
+        'Training streak: 3 days (Days in a row with a shot or a set. Best: 3 days)',
+      ),
+    ).toBeTruthy();
+    expect(mockRepo.activityTimesSince).toHaveBeenCalledWith(
+      new Date(2024, 11, 3).toISOString(), // 400 days before today
+    );
+  });
+
+  it('keeps the best training streak when the current one is broken', async () => {
+    mockRepo.activityTimesSince.mockResolvedValue([
+      at(2025, 12, 1),
+      at(2025, 12, 2),
+      at(2025, 12, 3),
+      at(2025, 12, 4),
+    ]);
+    await load();
+    expect(
+      screen.getByLabelText(
+        'Training streak: 0 days (Days in a row with a shot or a set. Best: 4 days)',
+      ),
+    ).toBeTruthy();
+  });
+
   it('keeps the range on offer for a player who has logged nothing at all', async () => {
     mockRepo.inputsBetween.mockResolvedValue(noLogs);
     mockRepo.sessionResults.mockResolvedValue([]);
     mockRepo.liftBests.mockResolvedValue([]);
+    mockRepo.activityTimesSince.mockResolvedValue([]);
     await render(<ProgressScreen />);
     await screen.findByText('No progress yet');
     await pressKind('Month');

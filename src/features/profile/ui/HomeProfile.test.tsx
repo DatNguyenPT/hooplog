@@ -61,6 +61,11 @@ jest.mock('@/features/workouts/data/workoutRepository', () => ({
 jest.mock('@/features/shooting/data/shootingRepository', () => ({
   useShootingRepository: () => mockShooting,
 }));
+// The streak card has its own tests (StreakCard.test.tsx); here it just has nothing logged.
+const mockAnalytics = { activityTimesSince: async () => [] };
+jest.mock('@/features/analytics/data/analyticsRepository', () => ({
+  useAnalyticsRepository: () => mockAnalytics,
+}));
 
 jest.mock('expo-router', () => {
   const { useEffect } = jest.requireActual('react');

@@ -16,6 +16,7 @@ import {
   type WorkoutListItem,
 } from '@/features/workouts/data/workoutRepository';
 import type { PlanItem } from '@/features/training-plans/domain/plan';
+import { StreakCard } from '@/features/analytics/ui/StreakCard';
 import { TodayPlan } from '@/features/training-plans/ui/TodayPlan';
 import { WorkoutRow } from '@/features/workouts/ui/WorkoutRow';
 import { formatDateTime, formatPercent } from '@/shared/i18n/format';
@@ -141,6 +142,7 @@ export default function Home() {
               />
               {startFailed ? <InlineError message={t('home.startError')} /> : null}
               <TodayPlan onStart={startPlanned} />
+              <StreakCard />
               <View style={styles.links}>
                 <Button
                   label={t('home.plans')}

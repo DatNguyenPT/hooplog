@@ -19,7 +19,22 @@ export interface AnalyticsRepository {
   sessionResults(): Promise<SessionResults[]>;
   /** All-time best weight and reps per exercise, including exercises deleted since (history keeps them). */
   liftBests(): Promise<LiftBest[]>;
+  /**
+   * When the player trained, from `fromIso` on, for the streaks: resolved shots and logged sets of
+   * live sessions, rounded down to the quarter hour (UTC) and without duplicates, oldest first.
+   */
+  activityTimesSince(fromIso: string): Promise<string[]>;
 }
+
+/**
+ * `column` (an ISO UTC string of the fixed shape `YYYY-MM-DDTHH:MM:SS.sssZ`) rounded down to its
+ * quarter hour. Every time zone in use is a whole number of quarter hours from UTC, so local
+ * midnight always falls on a quarter hour and a rounded time stays on its local day. The query
+ * then returns at most 96 rows a day however many shots were taken, while the local day itself is
+ * still worked out in TypeScript, in the phone's time zone.
+ */
+const quarterHour = (column: string) =>
+  `substr(${column}, 1, 14) || printf('%02d', (CAST(substr(${column}, 15, 2) AS INTEGER) / 15) * 15) || ':00.000Z'`;
 
 export function createAnalyticsRepository(db: SQLiteDatabase): AnalyticsRepository {
   return {
@@ -110,6 +125,24 @@ export function createAnalyticsRepository(db: SQLiteDatabase): AnalyticsReposito
         maxWeightKg: r.max_weight_kg,
         maxReps: r.max_reps,
       }));
+    },
+
+    async activityTimesSince(fromIso) {
+      // The caller passes a window start (STREAK_LOOKBACK_DAYS, about 400 days back), so the scan
+      // stays bounded however long the app has been used. UNION also removes duplicates.
+      const rows = await db.getAllAsync<{ at: string }>(
+        `SELECT ${quarterHour('t.taken_at')} AS at
+         FROM shot t JOIN shooting_session s ON s.id = t.session_id
+         WHERE t.deleted_at IS NULL AND s.deleted_at IS NULL
+           AND t.result IN ('made', 'missed') AND t.taken_at >= ?
+         UNION
+         SELECT ${quarterHour('x.logged_at')} AS at
+         FROM workout_set x JOIN workout_session w ON w.id = x.session_id
+         WHERE x.deleted_at IS NULL AND w.deleted_at IS NULL AND x.logged_at >= ?
+         ORDER BY at`,
+        [fromIso, fromIso],
+      );
+      return rows.map((r) => r.at);
     },
   };
 }
