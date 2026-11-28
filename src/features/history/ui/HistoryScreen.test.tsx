@@ -12,11 +12,18 @@ jest.mock('@/features/history/data/historyRepository', () => ({
   useHistoryRepository: () => mockRepo,
 }));
 
+/** Bumping this re-runs the focus effects, as coming back to the screen does. */
+const mockFocus: { refocus: () => void } = { refocus: () => {} };
+
 jest.mock('expo-router', () => {
-  const { useEffect } = jest.requireActual('react');
+  const { useEffect, useState } = jest.requireActual('react');
   return {
     router: { push: (...args: unknown[]) => mockPush(...args) },
-    useFocusEffect: (effect: () => void) => useEffect(effect, [effect]),
+    useFocusEffect: (effect: () => void) => {
+      const [focus, setFocus] = useState(0);
+      mockFocus.refocus = () => setFocus((n: number) => n + 1);
+      useEffect(effect, [effect, focus]);
+    },
   };
 });
 
@@ -171,6 +178,48 @@ describe('HistoryScreen', () => {
     });
     expect(screen.getAllByText('7 / 10 made')).toHaveLength(2);
     expect(screen.queryByLabelText('Load more')).toBeNull();
+  });
+
+  it('reloads as many rows as were shown when the screen is focused again', async () => {
+    const first = Array.from({ length: 30 }, (_, i) => shooting(`s${i}`, at(3, 23 - i / 2)));
+    mockRepo.listPage.mockImplementation(async ({ after }) =>
+      after ? page([workout('w0', at(1, 8))], true) : page(first, true),
+    );
+    await render(<HistoryScreen />);
+    await fireEvent.press(await screen.findByLabelText('Load more'));
+    // The list virtualizes, so the 31st row may not be drawn; wait for the page to have landed.
+    await waitFor(() => expect(mockRepo.listPage).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByLabelText('Load more')).toBeEnabled());
+
+    await act(async () => mockFocus.refocus());
+    await waitFor(() =>
+      expect(mockRepo.listPage).toHaveBeenLastCalledWith({ filter: 'all', limit: 31 }),
+    );
+  });
+
+  it('drops a Load more page that comes back after the filter changed', async () => {
+    let resolveMore: (p: HistoryPage) => void = () => {};
+    mockRepo.listPage.mockImplementation(({ filter, after }) => {
+      if (after) return new Promise<HistoryPage>((resolve) => (resolveMore = resolve));
+      return Promise.resolve(
+        filter === 'all'
+          ? page([shooting('s2', at(3, 9)), shooting('s1', at(2, 9))], true)
+          : page([shooting('only', at(4, 9), 1, 4)]),
+      );
+    });
+    await render(<HistoryScreen />);
+    await fireEvent.press(await screen.findByLabelText('Load more'));
+    await fireEvent.press(screen.getByRole('radio', { name: 'Shooting' }));
+    expect(await screen.findByText('1 / 4 made')).toBeTruthy();
+
+    await act(async () => resolveMore(page([workout('late', at(1, 8))])));
+    expect(screen.queryByText('3 exercises, 9 sets')).toBeNull();
+
+    // The stale page must not stretch how many rows the shooting list reloads.
+    await act(async () => mockFocus.refocus());
+    await waitFor(() =>
+      expect(mockRepo.listPage).toHaveBeenLastCalledWith({ filter: 'shooting', limit: 30 }),
+    );
   });
 
   it('keeps the rows and offers Load more again when loading more fails', async () => {

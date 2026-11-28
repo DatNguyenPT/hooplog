@@ -99,12 +99,18 @@ export function WorkoutSession({ id, pickedExerciseId }: Props) {
 
   // Only an ended workout offers Delete; the repository refuses an open one as well.
   const [deleteFailed, setDeleteFailed] = useState(false);
+  // Two quick taps on Delete can stack two dialogs; confirming both must leave the screen once,
+  // not go back twice and pop the screen behind it as well.
+  const deleting = useRef(false);
   const remove = async (sessionId: string) => {
+    if (deleting.current) return;
+    deleting.current = true;
     setDeleteFailed(false);
     try {
       await repo.deleteSession(sessionId);
       goBackOrHome();
     } catch {
+      deleting.current = false;
       setDeleteFailed(true);
     }
   };

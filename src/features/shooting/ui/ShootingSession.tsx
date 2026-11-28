@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -60,12 +60,18 @@ export function ShootingSession({ id }: { id: string }) {
 
   // Only an ended session offers Delete; the repository refuses an open one as well.
   const [deleteFailed, setDeleteFailed] = useState(false);
+  // Two quick taps on Delete can stack two dialogs; confirming both must leave the screen once,
+  // not go back twice and pop the screen behind it as well.
+  const deleting = useRef(false);
   const remove = async (sessionId: string) => {
+    if (deleting.current) return;
+    deleting.current = true;
     setDeleteFailed(false);
     try {
       await repo.deleteSession(sessionId);
       goBackOrHome();
     } catch {
+      deleting.current = false;
       setDeleteFailed(true);
     }
   };

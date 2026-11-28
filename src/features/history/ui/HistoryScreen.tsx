@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Pressable, SectionList, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -49,10 +49,16 @@ export function HistoryScreen() {
   // Pages loaded with Load more; they belong to the load they were added to and drop with it.
   const [more, setMore] = useState<{ base: Loaded; page: HistoryPage } | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [moreFailed, setMoreFailed] = useState(false);
+  // The load whose Load more failed, so the error drops with it (on a refresh or another filter).
+  const [moreFailed, setMoreFailed] = useState<Loaded | null>(null);
 
   const base = state.status === 'ready' && state.data.filter === filter ? state.data : null;
   const shown = base && more?.base === base ? more.page : (base?.page ?? null);
+  // Follows what is on screen rather than what a Load more returned: a page that comes back after
+  // the filter changed or the list was refreshed is dropped above and must not stretch the reload.
+  useEffect(() => {
+    if (shown) shownCount.current = Math.max(HISTORY_PAGE_SIZE, shown.entries.length);
+  }, [shown]);
   const now = new Date();
   const days = useMemo(
     () => (shown ? groupByDay(shown.entries, now) : []),
@@ -64,14 +70,13 @@ export function HistoryScreen() {
   const choose = (next: HistoryFilter) => {
     if (next === filter) return;
     shownCount.current = HISTORY_PAGE_SIZE;
-    setMoreFailed(false);
     setFilter(next);
   };
 
   const loadMore = async () => {
     if (!base || !shown?.nextCursor || loadingMore) return;
     setLoadingMore(true);
-    setMoreFailed(false);
+    setMoreFailed(null);
     try {
       const page = await repo.listPage({
         filter: base.filter,
@@ -79,10 +84,9 @@ export function HistoryScreen() {
         after: shown.nextCursor,
       });
       const entries = appendPage(shown.entries, page.entries);
-      shownCount.current = entries.length;
       setMore({ base, page: { entries, nextCursor: page.nextCursor } });
     } catch {
-      setMoreFailed(true);
+      setMoreFailed(base);
     } finally {
       setLoadingMore(false);
     }
@@ -119,7 +123,9 @@ export function HistoryScreen() {
         ListFooterComponent={
           shown.nextCursor ? (
             <View style={styles.footer}>
-              {moreFailed ? <InlineError message={t('history.loadMoreError')} /> : null}
+              {moreFailed !== null && moreFailed === base ? (
+                <InlineError message={t('history.loadMoreError')} />
+              ) : null}
               <Button
                 label={loadingMore ? t('common.loading') : t('history.loadMore')}
                 variant="secondary"

@@ -270,6 +270,23 @@ describe('ShootingSession summary: done and delete', () => {
     await waitFor(() => expect(mockBack).toHaveBeenCalledTimes(1));
   });
 
+  it('goes back only once when two stacked dialogs are both confirmed', async () => {
+    mockRepo.getSession.mockResolvedValue(ended());
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await render(<ShootingSession id="s1" />);
+    await fireEvent.press(await screen.findByLabelText('Delete session'));
+    await fireEvent.press(screen.getByLabelText('Delete session'));
+    expect(alert).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      for (const call of alert.mock.calls) {
+        (call[2] ?? []).find((b) => b.style === 'destructive')?.onPress?.();
+      }
+    });
+    await waitFor(() => expect(mockBack).toHaveBeenCalledTimes(1));
+    expect(mockRepo.deleteSession).toHaveBeenCalledTimes(1);
+    expect(mockDismissTo).not.toHaveBeenCalled();
+  });
+
   it('stays and shows an error when deleting fails', async () => {
     mockRepo.getSession.mockResolvedValue(ended());
     mockRepo.deleteSession.mockRejectedValue(new Error('disk'));
@@ -283,5 +300,12 @@ describe('ShootingSession summary: done and delete', () => {
     expect(await screen.findByText('Could not delete the session. Please try again.')).toBeTruthy();
     expect(mockBack).not.toHaveBeenCalled();
     expect(mockDismissTo).not.toHaveBeenCalled();
+
+    // A failed attempt does not lock Delete: trying again works.
+    mockRepo.deleteSession.mockResolvedValue();
+    await act(async () => {
+      buttons.find((b) => b.style === 'destructive')?.onPress?.();
+    });
+    await waitFor(() => expect(mockBack).toHaveBeenCalledTimes(1));
   });
 });
