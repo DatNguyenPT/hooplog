@@ -26,7 +26,7 @@ const noTargets = {
 /** One of everything, wired together. */
 function validData(): BackupData {
   return {
-    profile: { id: ID(1), display_name: 'Dat', onboarded_at: T, ...stamps },
+    profile: { id: ID(1), display_name: 'Dat', onboarded_at: T, rest_seconds: 90, ...stamps },
     exercise: [
       {
         id: ID(2),
@@ -117,13 +117,27 @@ function validData(): BackupData {
 }
 
 const text = (data: unknown = validData(), header: object = {}) =>
-  JSON.stringify({ app: 'hooplog', format: 2, exported_at: T, data, ...header });
+  JSON.stringify({ app: 'hooplog', format: 3, exported_at: T, data, ...header });
 
-/** The same rows as a format 1 file wrote them: shots had no zone column yet. */
+/** The profile as formats 1 and 2 wrote it: no rest length yet. */
+function oldProfile(data: BackupData) {
+  if (!data.profile) return null;
+  const { rest_seconds: _rest, ...row } = data.profile;
+  return row;
+}
+
+/** The same rows as a format 2 file wrote them: the profile had no rest_seconds column yet. */
+function formatTwoData() {
+  const data = validData();
+  return { ...data, profile: oldProfile(data) };
+}
+
+/** The same rows as a format 1 file wrote them: shots had no zone column yet either. */
 function formatOneData() {
   const data = validData();
   return {
     ...data,
+    profile: oldProfile(data),
     shot: data.shot.map(({ zone: _zone, ...row }) => row),
   };
 }
@@ -140,26 +154,58 @@ function errorKey(run: () => unknown) {
 describe('reading a backup', () => {
   it('reads what serializeBackup wrote, row for row', () => {
     const file = parseBackup(serializeBackup(validData(), T).text);
-    expect(file).toEqual({ app: 'hooplog', format: 2, exported_at: T, data: validData() });
+    expect(file).toEqual({ app: 'hooplog', format: 3, exported_at: T, data: validData() });
   });
 
-  it('writes format 2, with a zone on every shot', () => {
+  it('writes format 3, with a zone on every shot and the rest length on the profile', () => {
     const json = JSON.parse(serializeBackup(validData(), T).text);
-    expect(json.format).toBe(2);
+    expect(json.format).toBe(3);
     expect(json.data.shot.map((row: { zone: unknown }) => row.zone)).toEqual(['paint', null]);
+    expect(json.data.profile.rest_seconds).toBe(90);
   });
 
-  it('reads a format 1 file, from before zones, as shots with no zone', () => {
+  it('reads a format 1 file, from before zones, as shots with no zone and no rest length', () => {
     const file = parseBackup(text(formatOneData(), { format: 1 }));
-    expect(file.format).toBe(2);
+    expect(file.format).toBe(3);
     expect(file.data.shot.map((row) => row.zone)).toEqual([null, null]);
     expect(file.data.shot[0]).toEqual({ ...validData().shot[0], zone: null });
+    expect(file.data.profile).toEqual({ ...validData().profile, rest_seconds: null });
     expect(file.data.plan_item).toEqual(validData().plan_item);
   });
 
+  it('reads a format 2 file, from before the saved rest length, as a profile with none', () => {
+    const file = parseBackup(text(formatTwoData(), { format: 2 }));
+    expect(file.format).toBe(3);
+    expect(file.data).toEqual({
+      ...validData(),
+      profile: { ...validData().profile, rest_seconds: null },
+    });
+  });
+
+  it('reads a format 1 or 2 file with no profile', () => {
+    for (const format of [1, 2]) {
+      const data = format === 1 ? formatOneData() : formatTwoData();
+      const file = parseBackup(text({ ...data, profile: null }, { format }));
+      expect(file.data.profile).toBeNull();
+    }
+  });
+
   it('refuses a format 1 file that has a zone, and a format 2 file without one', () => {
-    expect(errorKey(() => parseBackup(text(validData(), { format: 1 })))).toBe('damaged');
-    expect(errorKey(() => parseBackup(text(formatOneData())))).toBe('damaged');
+    expect(errorKey(() => parseBackup(text(formatTwoData(), { format: 1 })))).toBe('damaged');
+    expect(errorKey(() => parseBackup(text(formatOneData(), { format: 2 })))).toBe('damaged');
+  });
+
+  it('refuses a format 1 or 2 file with a rest length, and a format 3 file without one', () => {
+    const withRest = { ...formatOneData(), profile: validData().profile };
+    expect(errorKey(() => parseBackup(text(withRest, { format: 1 })))).toBe('damaged');
+    expect(errorKey(() => parseBackup(text(validData(), { format: 2 })))).toBe('damaged');
+    expect(errorKey(() => parseBackup(text(formatTwoData())))).toBe('damaged');
+  });
+
+  it('checks a format 2 file as strictly as a current one', () => {
+    const data = formatTwoData();
+    data.workout_set[0]!.reps = 0;
+    expect(errorKey(() => parseBackup(text(data, { format: 2 })))).toBe('damaged');
   });
 
   it('checks a format 1 file as strictly as a current one', () => {
@@ -187,7 +233,7 @@ describe('reading a backup', () => {
   });
 
   it('tells a backup from a newer app version apart from a damaged one', () => {
-    expect(errorKey(() => parseBackup(text(validData(), { format: 3 })))).toBe('newerVersion');
+    expect(errorKey(() => parseBackup(text(validData(), { format: 4 })))).toBe('newerVersion');
     expect(errorKey(() => parseBackup(text(validData(), { format: 0 })))).toBe('damaged');
     expect(errorKey(() => parseBackup(text(validData(), { format: '1' })))).toBe('damaged');
   });
@@ -208,6 +254,9 @@ describe('reading a backup', () => {
     ['zero reps', (d) => (d.workout_set[0]!.reps = 0)],
     ['an exercise name that is too long', (d) => (d.exercise[0]!.name = 'x'.repeat(61))],
     ['a profile name that is too long', (d) => (d.profile!.display_name = 'x'.repeat(41))],
+    ['a rest shorter than 15 s', (d) => (d.profile!.rest_seconds = 14)],
+    ['a rest longer than 10 min', (d) => (d.profile!.rest_seconds = 601)],
+    ['a rest that is not whole seconds', (d) => (d.profile!.rest_seconds = 60.5)],
     ['an id that is not a UUID', (d) => (d.shot[0]!.id = 'shot-1')],
     ['a shooting item with sets', (d) => (d.plan_item[1]!.target_sets = 3)],
     ['an exercise item with no exercise', (d) => (d.plan_item[0]!.exercise_id = null)],

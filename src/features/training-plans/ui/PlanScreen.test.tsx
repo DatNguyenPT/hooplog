@@ -31,6 +31,7 @@ const mockWorkouts: jest.Mocked<WorkoutRepository> = {
   endSession: jest.fn(),
   listSessions: jest.fn(),
   setsBetween: jest.fn(),
+  lastSetOf: jest.fn(),
 };
 const mockShooting: jest.Mocked<ShootingRepository> = {
   getActiveSessionId: jest.fn(),

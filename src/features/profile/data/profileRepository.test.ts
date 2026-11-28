@@ -66,14 +66,22 @@ afterEach(() => jest.useRealTimers());
 describe('profileRepository', () => {
   it('reads a profile that was never saved as empty, without writing a row', async () => {
     const { sqlite, profiles } = await setup();
-    expect(await profiles.getProfile()).toEqual({ displayName: null, onboardedAt: null });
+    expect(await profiles.getProfile()).toEqual({
+      displayName: null,
+      onboardedAt: null,
+      restSeconds: null,
+    });
     expect(rows(sqlite)).toHaveLength(0);
   });
 
   it('saves a name and reads it back', async () => {
     const { profiles } = await setup();
     await profiles.saveDisplayName('Dat');
-    expect(await profiles.getProfile()).toEqual({ displayName: 'Dat', onboardedAt: null });
+    expect(await profiles.getProfile()).toEqual({
+      displayName: 'Dat',
+      onboardedAt: null,
+      restSeconds: null,
+    });
   });
 
   it('creates one sync-ready row on the first save and updates it afterwards', async () => {
@@ -109,6 +117,7 @@ describe('profileRepository', () => {
     expect(await profiles.getProfile()).toEqual({
       displayName: 'Dat',
       onboardedAt: '2026-11-01T08:00:00.000Z',
+      restSeconds: null,
     });
   });
 
@@ -118,6 +127,7 @@ describe('profileRepository', () => {
     expect(await profiles.getProfile()).toEqual({
       displayName: null,
       onboardedAt: '2026-11-01T08:00:00.000Z',
+      restSeconds: null,
     });
     expect(rows(sqlite)).toHaveLength(1);
   });
@@ -130,6 +140,7 @@ describe('profileRepository', () => {
     expect(await profiles.getProfile()).toEqual({
       displayName: 'Dat',
       onboardedAt: '2026-11-01T08:00:00.000Z',
+      restSeconds: null,
     });
   });
 
@@ -140,6 +151,7 @@ describe('profileRepository', () => {
     expect(await profiles.getProfile()).toEqual({
       displayName: 'Dat N',
       onboardedAt: '2026-11-01T08:00:00.000Z',
+      restSeconds: null,
     });
   });
 
@@ -153,10 +165,61 @@ describe('profileRepository', () => {
     const { sqlite, profiles } = await setup();
     await profiles.completeOnboarding('Dat');
     sqlite.exec("UPDATE profile SET deleted_at = '2026-11-03T00:00:00.000Z'");
-    expect(await profiles.getProfile()).toEqual({ displayName: null, onboardedAt: null });
+    expect(await profiles.getProfile()).toEqual({
+      displayName: null,
+      onboardedAt: null,
+      restSeconds: null,
+    });
     await profiles.saveDisplayName('Lan');
     expect(rows(sqlite)).toHaveLength(2);
-    expect(await profiles.getProfile()).toEqual({ displayName: 'Lan', onboardedAt: null });
+    expect(await profiles.getProfile()).toEqual({
+      displayName: 'Lan',
+      onboardedAt: null,
+      restSeconds: null,
+    });
+  });
+});
+
+describe('saved rest length', () => {
+  it('creates the row on the first save and reads it back, leaving the welcome step alone', async () => {
+    const { sqlite, profiles } = await setup();
+    await profiles.saveRestSeconds(90);
+    expect(rows(sqlite)).toHaveLength(1);
+    expect(await profiles.getProfile()).toEqual({
+      displayName: null,
+      onboardedAt: null,
+      restSeconds: 90,
+    });
+  });
+
+  it('updates the one row and keeps the name and welcome step', async () => {
+    const { sqlite, profiles } = await setup();
+    await profiles.completeOnboarding('Dat');
+    jest.setSystemTime(new Date('2026-11-02T09:30:00.000Z'));
+    await profiles.saveRestSeconds(45);
+    await profiles.saveRestSeconds(120);
+    expect(rows(sqlite)).toHaveLength(1);
+    expect(rows(sqlite)[0]).toMatchObject({ updated_at: '2026-11-02T09:30:00.000Z' });
+    expect(await profiles.getProfile()).toEqual({
+      displayName: 'Dat',
+      onboardedAt: '2026-11-01T08:00:00.000Z',
+      restSeconds: 120,
+    });
+  });
+
+  it('is refused by the database outside 15 s to 10 min', async () => {
+    const { profiles } = await setup();
+    await expect(profiles.saveRestSeconds(14)).rejects.toThrow(/CHECK/);
+    await expect(profiles.saveRestSeconds(601)).rejects.toThrow(/CHECK/);
+    await profiles.saveRestSeconds(15);
+    await profiles.saveRestSeconds(600);
+    expect((await profiles.getProfile()).restSeconds).toBe(600);
+  });
+
+  it('reads as null for a profile saved before migration 7', async () => {
+    const { profiles } = await setup();
+    await profiles.saveDisplayName('Dat');
+    expect((await profiles.getProfile()).restSeconds).toBeNull();
   });
 });
 

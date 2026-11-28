@@ -31,6 +31,7 @@ const mockWorkouts: jest.Mocked<WorkoutRepository> = {
   endSession: jest.fn(),
   listSessions: jest.fn(),
   setsBetween: jest.fn(),
+  lastSetOf: jest.fn(),
 };
 const mockShooting: jest.Mocked<ShootingRepository> = {
   getActiveSessionId: jest.fn(),
@@ -46,6 +47,7 @@ const mockProfile: jest.Mocked<ProfileRepository> = {
   getProfile: jest.fn(),
   saveDisplayName: jest.fn(),
   completeOnboarding: jest.fn(),
+  saveRestSeconds: jest.fn(),
 };
 const mockPush = jest.fn();
 
@@ -138,6 +140,7 @@ beforeEach(() => {
   mockProfile.getProfile.mockResolvedValue({
     displayName: null,
     onboardedAt: '2026-01-01T08:00:00.000Z',
+    restSeconds: null,
   });
   mockPlans.getActivePlan.mockResolvedValue(plan);
   mockShooting.listSessions.mockResolvedValue([]);

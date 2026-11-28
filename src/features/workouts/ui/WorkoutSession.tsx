@@ -1,9 +1,10 @@
 import { router } from 'expo-router';
-import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import { useCallback, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { useProfileRepository } from '@/features/profile/data/profileRepository';
 import { formatDateTime } from '@/shared/i18n/format';
 import { formatDuration, formatWeight } from '@/shared/units';
 import { Button } from '@/shared/ui/Button';
@@ -13,8 +14,17 @@ import { useLoad } from '@/shared/ui/useLoad';
 import { useExerciseRepository } from '../data/exerciseRepository';
 import { useWorkoutRepository, type ExerciseGroup } from '../data/workoutRepository';
 import type { Exercise } from '../domain/exercise';
-import { setBars, setCountBars, summarizeWorkout, type SetValues } from '../domain/workout';
+import {
+  mostRecentSet,
+  prefillFor,
+  setBars,
+  setCountBars,
+  setValuesOf,
+  summarizeWorkout,
+  type SetValues,
+} from '../domain/workout';
 import { useWorkoutLabels } from './labels';
+import { rememberSavedRestLength } from './restLength';
 import { RestTimer } from './RestTimer';
 import { SetForm } from './SetForm';
 import { SetBar, WorkoutOverview } from './WorkoutCharts';
@@ -31,14 +41,24 @@ export function WorkoutSession({ id, pickedExerciseId }: Props) {
   const labels = useWorkoutLabels();
   const repo = useWorkoutRepository();
   const exerciseRepo = useExerciseRepository();
+  const profiles = useProfileRepository();
 
   const load = useCallback(async () => {
-    const [session, picked] = await Promise.all([
+    const [session, picked, earlier, savedRestS] = await Promise.all([
       repo.getSession(id),
       pickedExerciseId ? exerciseRepo.get(pickedExerciseId) : Promise.resolve(null),
+      // Conveniences: if either read fails the screen still works, without a prefill or with 60 s.
+      pickedExerciseId
+        ? repo.lastSetOf(pickedExerciseId, id).catch(() => null)
+        : Promise.resolve(null),
+      profiles
+        .getProfile()
+        .then((p) => p.restSeconds)
+        .catch(() => null),
     ]);
-    return { session, picked };
-  }, [repo, exerciseRepo, id, pickedExerciseId]);
+    rememberSavedRestLength(savedRestS);
+    return { session, picked, earlier };
+  }, [repo, exerciseRepo, profiles, id, pickedExerciseId]);
   const { state, reload } = useLoad(load);
 
   // A tapped exercise only counts for the picker result it was tapped under; a new pick resets it.
@@ -52,6 +72,17 @@ export function WorkoutSession({ id, pickedExerciseId }: Props) {
   const [actionFailed, setActionFailed] = useState(false);
   // The rest after the last logged set; `run` counts rests so logging again starts a fresh timer.
   const [rest, setRest] = useState<{ run: number; startedAt: number } | null>(null);
+  const startRest = () => setRest((prev) => ({ run: (prev?.run ?? 0) + 1, startedAt: Date.now() }));
+  // A hurried double tap on Repeat must log one set, not two.
+  const repeatBusy = useRef(false);
+  const [repeating, setRepeating] = useState(false);
+
+  // Saved in the background: the timer already uses the new length, and a failed save only means
+  // the next app run starts from the length saved before.
+  const saveRestLength = useCallback(
+    (seconds: number) => void profiles.saveRestSeconds(seconds).catch(() => {}),
+    [profiles],
+  );
 
   const run = async (action: () => Promise<void>) => {
     setActionFailed(false);
@@ -66,6 +97,7 @@ export function WorkoutSession({ id, pickedExerciseId }: Props) {
 
   const session = state.status === 'ready' ? state.data.session : null;
   const picked = state.status === 'ready' ? state.data.picked : null;
+  const earlier = state.status === 'ready' ? state.data.earlier : null;
 
   const summary = useMemo(
     () =>
@@ -119,6 +151,38 @@ export function WorkoutSession({ id, pickedExerciseId }: Props) {
       sets: g.sets.length,
     })),
   );
+
+  const sessionSets = session.groups.flatMap((g) => g.sets);
+  // Repeat copies this workout's latest set; the form starts from the chosen exercise's last set.
+  const lastSet = active ? mostRecentSet(sessionSets) : null;
+  const lastExercise = lastSet
+    ? (session.groups.find((g) => g.exercise.id === lastSet.exerciseId)?.exercise ?? null)
+    : null;
+  const repeat =
+    lastSet && lastExercise
+      ? {
+          exercise: labels.exerciseName(lastExercise),
+          details: labels.setDetails(lastSet, lastExercise.measurementType),
+        }
+      : null;
+  const prefill = selected ? prefillFor(selected.id, sessionSets, earlier) : null;
+
+  const repeatLast = async () => {
+    if (!lastSet || repeatBusy.current) return;
+    repeatBusy.current = true;
+    setRepeating(true);
+    setActionFailed(false);
+    try {
+      await repo.addSet(session.id, lastSet.exerciseId, setValuesOf(lastSet));
+      startRest();
+    } catch {
+      setActionFailed(true);
+    } finally {
+      repeatBusy.current = false;
+      setRepeating(false);
+      reload();
+    }
+  };
 
   const startEdit = (exerciseId: string, setId: string) => {
     setTapped({ forPick: pickedExerciseId, id: exerciseId });
@@ -193,7 +257,24 @@ export function WorkoutSession({ id, pickedExerciseId }: Props) {
         {actionFailed ? <InlineError message={t('workout.actionError')} /> : null}
 
         {active && rest ? (
-          <RestTimer key={rest.run} startedAt={rest.startedAt} onDismiss={() => setRest(null)} />
+          <RestTimer
+            key={rest.run}
+            startedAt={rest.startedAt}
+            onDismiss={() => setRest(null)}
+            onLengthChange={saveRestLength}
+          />
+        ) : null}
+
+        {repeat && !editingActive ? (
+          <Button
+            label={t('workout.repeatSet', { details: repeat.details })}
+            accessibilityLabel={t('workout.repeatSetLabel', {
+              exercise: repeat.exercise,
+              details: repeat.details,
+            })}
+            onPress={() => void repeatLast()}
+            disabled={repeating}
+          />
         ) : null}
 
         {active && selected && !editingActive ? (
@@ -201,12 +282,20 @@ export function WorkoutSession({ id, pickedExerciseId }: Props) {
             <Text accessibilityRole="header" style={[styles.logTitle, { color: theme.text }]}>
               {t('workout.logHeading', { exercise: labels.exerciseName(selected) })}
             </Text>
+            {prefill ? (
+              <Text style={[styles.lastHint, { color: theme.textMuted }]}>
+                {t(prefill.inThisSession ? 'workout.lastSetHint' : 'workout.lastTimeHint', {
+                  details: labels.setDetails(prefill.values, selected.measurementType),
+                })}
+              </Text>
+            ) : null}
             <SetForm
               key={selected.id}
               exercise={selected}
+              prefill={prefill?.values}
               onSubmit={async (values) => {
                 await repo.addSet(session.id, selected.id, values);
-                setRest((prev) => ({ run: (prev?.run ?? 0) + 1, startedAt: Date.now() }));
+                startRest();
                 reload();
               }}
             />
@@ -427,6 +516,7 @@ const styles = StyleSheet.create({
   deleteGlyph: { fontSize: 28, fontWeight: '700' },
   logCard: { borderRadius: 16, padding: 12, gap: 8 },
   logTitle: { fontSize: 18, fontWeight: '700' },
+  lastHint: { fontSize: 14 },
   footer: { flexDirection: 'row', gap: 12 },
   flex: { flex: 1 },
 });

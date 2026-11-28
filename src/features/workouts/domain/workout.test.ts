@@ -1,13 +1,16 @@
 import {
   durationSeconds,
+  mostRecentSet,
   parseSetInput,
   personalBests,
+  prefillFor,
   setBars,
   setCountBars,
   setToInput,
   setVolume,
   summarizeWorkout,
   type SetValues,
+  type WorkoutSet,
 } from './workout';
 
 const set = (p: Partial<SetValues>): SetValues => ({
@@ -193,5 +196,59 @@ describe('setCountBars', () => {
         { exerciseId: 'b', sets: 0 },
       ]),
     ).toEqual([]);
+  });
+});
+
+describe('faster logging', () => {
+  const logged = (
+    id: string,
+    exerciseId: string,
+    at: string,
+    p: Partial<SetValues>,
+  ): WorkoutSet => ({
+    ...set(p),
+    id,
+    exerciseId,
+    loggedAt: `2026-05-01T${at}:00.000Z`,
+  });
+
+  it('finds the set logged last, the later one listed on a tie', () => {
+    expect(mostRecentSet([])).toBeNull();
+    const a = logged('a', 'squat', '10:05', { reps: 5 });
+    const b = logged('b', 'plank', '10:20', { durationS: 45 });
+    const c = logged('c', 'squat', '10:10', { reps: 6 });
+    expect(mostRecentSet([a, b, c])).toBe(b);
+    const tie = logged('d', 'squat', '10:20', { reps: 7 });
+    expect(mostRecentSet([a, b, tie])).toBe(tie);
+  });
+
+  it('prefills from this workout’s latest set of the exercise first', () => {
+    const sets = [
+      logged('a', 'squat', '10:05', { reps: 5, weightKg: 100 }),
+      logged('b', 'squat', '10:10', { reps: 6, weightKg: 102.5 }),
+      logged('c', 'plank', '10:20', { durationS: 45 }),
+    ];
+    const earlier = {
+      ...logged('x', 'squat', '09:00', { reps: 1, weightKg: 1 }),
+      inThisSession: false,
+    };
+    expect(prefillFor('squat', sets, earlier)).toEqual({
+      values: set({ reps: 6, weightKg: 102.5 }),
+      inThisSession: true,
+    });
+  });
+
+  it('falls back to an earlier workout, then to nothing', () => {
+    const earlier = {
+      ...logged('x', 'squat', '09:00', { reps: 10, weightKg: 40 }),
+      inThisSession: false,
+    };
+    expect(prefillFor('squat', [], earlier)).toEqual({
+      values: set({ reps: 10, weightKg: 40 }),
+      inThisSession: false,
+    });
+    // A lookup for another exercise is never used.
+    expect(prefillFor('plank', [], earlier)).toBeNull();
+    expect(prefillFor('squat', [], null)).toBeNull();
   });
 });

@@ -8,6 +8,7 @@ const mockRepo: jest.Mocked<ProfileRepository> = {
   getProfile: jest.fn(),
   saveDisplayName: jest.fn(),
   completeOnboarding: jest.fn(),
+  saveRestSeconds: jest.fn(),
 };
 const mockReplace = jest.fn();
 

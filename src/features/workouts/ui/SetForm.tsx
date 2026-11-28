@@ -23,17 +23,20 @@ type Props = {
   /** Editing a saved set: the form starts from these values and offers `onCancel`. */
   initial?: SetValues;
   onCancel?: () => void;
+  /** Logging a new set: the form starts from these values (the last set of the exercise), ready to log or change. */
+  prefill?: SetValues;
 };
 
 const INTEGER_FIELDS: readonly SetField[] = ['reps', 'duration'];
 
 /** Numeric inputs for one exercise's measurement type. Validation lives in the domain (`parseSetInput`). */
-export function SetForm({ exercise, onSubmit, initial, onCancel }: Props) {
+export function SetForm({ exercise, onSubmit, initial, onCancel, prefill }: Props) {
   const { t } = useTranslation();
   const theme = useTheme();
-  const [input, setInput] = useState<SetInput>(() =>
-    initial ? setToInput(exercise.measurementType, initial) : {},
-  );
+  const [input, setInput] = useState<SetInput>(() => {
+    const start = initial ?? prefill;
+    return start ? setToInput(exercise.measurementType, start) : {};
+  });
   const [errors, setErrors] = useState<Partial<Record<SetField, SetFieldError>>>({});
   const [saveFailed, setSaveFailed] = useState(false);
   const [submitting, setSubmitting] = useState(false);

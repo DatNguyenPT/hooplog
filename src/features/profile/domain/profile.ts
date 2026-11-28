@@ -4,10 +4,12 @@ export type Profile = {
   displayName: string | null;
   /** When the welcome screen was completed or skipped (ISO-8601 UTC). Null until then. */
   onboardedAt: string | null;
+  /** The rest between sets the player chose last, in whole seconds (15 to 600). Null until they pick one. */
+  restSeconds: number | null;
 };
 
 /** A profile that was never saved. */
-export const EMPTY_PROFILE: Profile = { displayName: null, onboardedAt: null };
+export const EMPTY_PROFILE: Profile = { displayName: null, onboardedAt: null, restSeconds: null };
 
 /** The welcome screen is shown once: until it has been completed or skipped. */
 export const needsWelcome = (profile: Profile): boolean => profile.onboardedAt === null;
