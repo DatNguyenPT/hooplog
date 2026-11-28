@@ -29,7 +29,9 @@
     "plans": "Training plans",
     "progress": "Progress",
     "settings": "Settings",
-    "greeting": "Hi, {{name}}"
+    "greeting": "Hi, {{name}}",
+    "seeAll": "See all",
+    "seeAllLabel": "See all activity"
   },
   "streak": {
     "title": "Training streak",
@@ -78,7 +80,11 @@
     "zonePickerLabel": "Shot zone for the next shots",
     "zoneBreakdownTitle": "By zone",
     "zoneMade": "{{made}} / {{attempts}}",
-    "zoneRowLabel": "{{zone}}: {{fg}}, {{made}} of {{attempts}} made"
+    "zoneRowLabel": "{{zone}}: {{fg}}, {{made}} of {{attempts}} made",
+    "delete": "Delete session",
+    "deleteConfirmTitle": "Delete this session?",
+    "deleteConfirmBody": "Its shots leave your history, progress and streaks. This cannot be undone.",
+    "deleteError": "Could not delete the session. Please try again."
   },
   "zones": {
     "none": "No zone",
@@ -123,7 +129,39 @@
     "overviewTitle": "Sets per exercise",
     "overviewRowLabel": "{{exercise}}, {{sets}}",
     "setCount_one": "{{count}} set",
-    "setCount_other": "{{count}} sets"
+    "setCount_other": "{{count}} sets",
+    "delete": "Delete workout",
+    "deleteConfirmTitle": "Delete this workout?",
+    "deleteConfirmBody": "Its sets leave your history, progress and streaks. This cannot be undone.",
+    "deleteError": "Could not delete the workout. Please try again."
+  },
+  "history": {
+    "title": "History",
+    "filterLabel": "Show",
+    "filter": {
+      "all": "All",
+      "shooting": "Shooting",
+      "workout": "Workouts"
+    },
+    "today": "Today",
+    "yesterday": "Yesterday",
+    "emptyTitle": "Nothing logged yet",
+    "emptyHint": "Start a shooting session or a workout to see it here.",
+    "emptyShooting": "No shooting sessions yet",
+    "emptyWorkout": "No workouts yet",
+    "inProgress": "In progress",
+    "kindShooting": "Shooting",
+    "kindWorkout": "Workout",
+    "shootingSummary": "{{made}} / {{attempts}} made",
+    "exercises_one": "{{count}} exercise",
+    "exercises_other": "{{count}} exercises",
+    "sets_one": "{{count}} set",
+    "sets_other": "{{count}} sets",
+    "workoutSummary": "{{exercises}}, {{sets}}",
+    "shootingRowLabel": "Shooting, {{date}}, {{summary}}, FG% {{fg}}",
+    "workoutRowLabel": "Workout, {{date}}, {{summary}}",
+    "loadMore": "Load more",
+    "loadMoreError": "Could not load more sessions. Please try again."
   },
   "restTimer": {
     "title": "Rest",

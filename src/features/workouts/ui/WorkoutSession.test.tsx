@@ -18,6 +18,7 @@ const mockRepo: jest.Mocked<WorkoutRepository> = {
   updateSet: jest.fn(),
   deleteSet: jest.fn(),
   endSession: jest.fn(),
+  deleteSession: jest.fn(),
   listSessions: jest.fn(),
   setsBetween: jest.fn(),
   lastSetOf: jest.fn(),
@@ -36,6 +37,8 @@ const mockExercises: jest.Mocked<ExerciseRepository> = {
 };
 const mockDismissTo = jest.fn();
 const mockPush = jest.fn();
+const mockBack = jest.fn();
+const mockCanGoBack = jest.fn(() => true);
 
 jest.mock('@/features/workouts/data/workoutRepository', () => ({
   useWorkoutRepository: () => mockRepo,
@@ -53,6 +56,8 @@ jest.mock('expo-router', () => {
     router: {
       dismissTo: (...args: unknown[]) => mockDismissTo(...args),
       push: (...args: unknown[]) => mockPush(...args),
+      back: () => mockBack(),
+      canGoBack: () => mockCanGoBack(),
     },
     useFocusEffect: (effect: () => void) => useEffect(effect, [effect]),
   };
@@ -112,6 +117,7 @@ beforeEach(() => {
   mockRepo.updateSet.mockResolvedValue();
   mockRepo.deleteSet.mockResolvedValue();
   mockRepo.endSession.mockResolvedValue();
+  mockRepo.deleteSession.mockResolvedValue();
   mockExercises.get.mockResolvedValue(null);
   mockRepo.lastSetOf.mockResolvedValue(null);
   mockProfiles.getProfile.mockResolvedValue({
@@ -121,9 +127,61 @@ beforeEach(() => {
   });
   mockProfiles.saveRestSeconds.mockResolvedValue();
   resetRestLength();
+  mockCanGoBack.mockReturnValue(true);
 });
 
 afterEach(() => jest.restoreAllMocks());
+
+describe('WorkoutSession summary: done and delete', () => {
+  const ended = () => withSquats({ endedAt: '2026-05-01T10:45:30.000Z' });
+
+  it('goes back on Done, or home when there is nothing behind', async () => {
+    mockRepo.getSession.mockResolvedValue(ended());
+    await render(<WorkoutSession id="w1" />);
+    await fireEvent.press(await screen.findByLabelText('Done'));
+    expect(mockBack).toHaveBeenCalledTimes(1);
+    mockCanGoBack.mockReturnValue(false);
+    await fireEvent.press(screen.getByLabelText('Done'));
+    expect(mockDismissTo).toHaveBeenCalledWith('/');
+  });
+
+  it('offers no Delete while the workout is open', async () => {
+    mockRepo.getSession.mockResolvedValue(withSquats());
+    await render(<WorkoutSession id="w1" />);
+    await screen.findByLabelText('End workout');
+    expect(screen.queryByLabelText('Delete workout')).toBeNull();
+  });
+
+  it('asks before deleting, deletes on confirm and goes back', async () => {
+    mockRepo.getSession.mockResolvedValue(ended());
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await render(<WorkoutSession id="w1" />);
+    await fireEvent.press(await screen.findByLabelText('Delete workout'));
+    expect(mockRepo.deleteSession).not.toHaveBeenCalled();
+    expect(alert.mock.calls[0][0]).toBe('Delete this workout?');
+    const buttons = alert.mock.calls[0][2] ?? [];
+    expect(buttons.map((b) => b.style)).toEqual(['cancel', 'destructive']);
+    await act(async () => {
+      buttons.find((b) => b.style === 'destructive')?.onPress?.();
+    });
+    await waitFor(() => expect(mockRepo.deleteSession).toHaveBeenCalledWith('w1'));
+    await waitFor(() => expect(mockBack).toHaveBeenCalledTimes(1));
+  });
+
+  it('stays and shows an error when deleting fails', async () => {
+    mockRepo.getSession.mockResolvedValue(ended());
+    mockRepo.deleteSession.mockRejectedValue(new Error('disk'));
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await render(<WorkoutSession id="w1" />);
+    await fireEvent.press(await screen.findByLabelText('Delete workout'));
+    const buttons = alert.mock.calls[0][2] ?? [];
+    await act(async () => {
+      buttons.find((b) => b.style === 'destructive')?.onPress?.();
+    });
+    expect(await screen.findByText('Could not delete the workout. Please try again.')).toBeTruthy();
+    expect(mockBack).not.toHaveBeenCalled();
+  });
+});
 
 describe('WorkoutSession screen', () => {
   it('shows a loading indicator, then the logged sets and totals', async () => {

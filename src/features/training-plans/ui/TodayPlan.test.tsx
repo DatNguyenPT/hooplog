@@ -28,6 +28,7 @@ const mockWorkouts: jest.Mocked<WorkoutRepository> = {
   updateSet: jest.fn(),
   deleteSet: jest.fn(),
   endSession: jest.fn(),
+  deleteSession: jest.fn(),
   listSessions: jest.fn(),
   setsBetween: jest.fn(),
   lastSetOf: jest.fn(),
@@ -39,6 +40,7 @@ const mockShooting: jest.Mocked<ShootingRepository> = {
   addShot: jest.fn(),
   undoLastShot: jest.fn(),
   endSession: jest.fn(),
+  deleteSession: jest.fn(),
   listSessions: jest.fn(),
   shotsBetween: jest.fn(),
 };

@@ -13,10 +13,13 @@ const mockRepo: jest.Mocked<ShootingRepository> = {
   addShot: jest.fn(),
   undoLastShot: jest.fn(),
   endSession: jest.fn(),
+  deleteSession: jest.fn(),
   listSessions: jest.fn(),
   shotsBetween: jest.fn(),
 };
 const mockDismissTo = jest.fn();
+const mockBack = jest.fn();
+const mockCanGoBack = jest.fn(() => true);
 
 jest.mock('@/features/shooting/data/shootingRepository', () => ({
   useShootingRepository: () => mockRepo,
@@ -25,7 +28,11 @@ jest.mock('@/features/shooting/data/shootingRepository', () => ({
 jest.mock('expo-router', () => {
   const { useEffect } = jest.requireActual('react');
   return {
-    router: { dismissTo: (...args: unknown[]) => mockDismissTo(...args) },
+    router: {
+      dismissTo: (...args: unknown[]) => mockDismissTo(...args),
+      back: () => mockBack(),
+      canGoBack: () => mockCanGoBack(),
+    },
     useLocalSearchParams: () => ({ id: 's1' }),
     useFocusEffect: (effect: () => void) => useEffect(effect, [effect]),
   };
@@ -58,6 +65,8 @@ beforeEach(() => {
   mockRepo.addShot.mockResolvedValue();
   mockRepo.undoLastShot.mockResolvedValue();
   mockRepo.endSession.mockResolvedValue();
+  mockRepo.deleteSession.mockResolvedValue();
+  mockCanGoBack.mockReturnValue(true);
 });
 
 afterEach(() => jest.restoreAllMocks());
@@ -206,5 +215,97 @@ describe('ShootingSession layout', () => {
     expect(within(stats).getByText('Session summary')).toBeTruthy();
     expect(within(stats).queryByLabelText('Done')).toBeNull();
     expect(screen.getByLabelText('Done')).toBeTruthy();
+  });
+});
+
+describe('ShootingSession summary: done and delete', () => {
+  const ended = () => session(['made', 'missed'], [], '2026-05-01T10:30:00.000Z');
+
+  it('goes back to where it was opened from on Done, or home when there is nothing behind', async () => {
+    mockRepo.getSession.mockResolvedValue(ended());
+    await render(<ShootingSession id="s1" />);
+    await fireEvent.press(await screen.findByLabelText('Done'));
+    expect(mockBack).toHaveBeenCalledTimes(1);
+    mockCanGoBack.mockReturnValue(false);
+    await fireEvent.press(screen.getByLabelText('Done'));
+    expect(mockDismissTo).toHaveBeenCalledWith('/');
+  });
+
+  it('offers no Delete while the session is open', async () => {
+    mockRepo.getSession.mockResolvedValue(session(['made']));
+    await render(<ShootingSession id="s1" />);
+    await screen.findByLabelText('End session');
+    expect(screen.queryByLabelText('Delete session')).toBeNull();
+  });
+
+  it('asks before deleting, and keeps the session on Cancel', async () => {
+    mockRepo.getSession.mockResolvedValue(ended());
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await render(<ShootingSession id="s1" />);
+    await fireEvent.press(await screen.findByLabelText('Delete session'));
+    expect(alert).toHaveBeenCalledWith(
+      'Delete this session?',
+      'Its shots leave your history, progress and streaks. This cannot be undone.',
+      expect.any(Array),
+    );
+    const buttons = alert.mock.calls[0][2] ?? [];
+    expect(buttons.map((b) => [b.text, b.style])).toEqual([
+      ['Cancel', 'cancel'],
+      ['Delete session', 'destructive'],
+    ]);
+    buttons.find((b) => b.style === 'cancel')?.onPress?.();
+    expect(mockRepo.deleteSession).not.toHaveBeenCalled();
+  });
+
+  it('deletes on confirm, then goes back', async () => {
+    mockRepo.getSession.mockResolvedValue(ended());
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await render(<ShootingSession id="s1" />);
+    await fireEvent.press(await screen.findByLabelText('Delete session'));
+    const buttons = alert.mock.calls[0][2] ?? [];
+    await act(async () => {
+      buttons.find((b) => b.style === 'destructive')?.onPress?.();
+    });
+    await waitFor(() => expect(mockRepo.deleteSession).toHaveBeenCalledWith('s1'));
+    await waitFor(() => expect(mockBack).toHaveBeenCalledTimes(1));
+  });
+
+  it('goes back only once when two stacked dialogs are both confirmed', async () => {
+    mockRepo.getSession.mockResolvedValue(ended());
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await render(<ShootingSession id="s1" />);
+    await fireEvent.press(await screen.findByLabelText('Delete session'));
+    await fireEvent.press(screen.getByLabelText('Delete session'));
+    expect(alert).toHaveBeenCalledTimes(2);
+    await act(async () => {
+      for (const call of alert.mock.calls) {
+        (call[2] ?? []).find((b) => b.style === 'destructive')?.onPress?.();
+      }
+    });
+    await waitFor(() => expect(mockBack).toHaveBeenCalledTimes(1));
+    expect(mockRepo.deleteSession).toHaveBeenCalledTimes(1);
+    expect(mockDismissTo).not.toHaveBeenCalled();
+  });
+
+  it('stays and shows an error when deleting fails', async () => {
+    mockRepo.getSession.mockResolvedValue(ended());
+    mockRepo.deleteSession.mockRejectedValue(new Error('disk'));
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await render(<ShootingSession id="s1" />);
+    await fireEvent.press(await screen.findByLabelText('Delete session'));
+    const buttons = alert.mock.calls[0][2] ?? [];
+    await act(async () => {
+      buttons.find((b) => b.style === 'destructive')?.onPress?.();
+    });
+    expect(await screen.findByText('Could not delete the session. Please try again.')).toBeTruthy();
+    expect(mockBack).not.toHaveBeenCalled();
+    expect(mockDismissTo).not.toHaveBeenCalled();
+
+    // A failed attempt does not lock Delete: trying again works.
+    mockRepo.deleteSession.mockResolvedValue();
+    await act(async () => {
+      buttons.find((b) => b.style === 'destructive')?.onPress?.();
+    });
+    await waitFor(() => expect(mockBack).toHaveBeenCalledTimes(1));
   });
 });

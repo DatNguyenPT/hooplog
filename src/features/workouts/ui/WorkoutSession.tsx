@@ -9,6 +9,7 @@ import { formatDateTime } from '@/shared/i18n/format';
 import { formatDuration, formatWeight } from '@/shared/units';
 import { Button } from '@/shared/ui/Button';
 import { EmptyView, ErrorView, InlineError, LoadingView } from '@/shared/ui/StateViews';
+import { goBackOrHome } from '@/shared/ui/navigation';
 import { useTheme } from '@/shared/ui/theme';
 import { useLoad } from '@/shared/ui/useLoad';
 import { useExerciseRepository } from '../data/exerciseRepository';
@@ -95,6 +96,29 @@ export function WorkoutSession({ id, pickedExerciseId }: Props) {
       reload();
     }
   };
+
+  // Only an ended workout offers Delete; the repository refuses an open one as well.
+  const [deleteFailed, setDeleteFailed] = useState(false);
+  // Two quick taps on Delete can stack two dialogs; confirming both must leave the screen once,
+  // not go back twice and pop the screen behind it as well.
+  const deleting = useRef(false);
+  const remove = async (sessionId: string) => {
+    if (deleting.current) return;
+    deleting.current = true;
+    setDeleteFailed(false);
+    try {
+      await repo.deleteSession(sessionId);
+      goBackOrHome();
+    } catch {
+      deleting.current = false;
+      setDeleteFailed(true);
+    }
+  };
+  const confirmDelete = (sessionId: string) =>
+    Alert.alert(t('workout.deleteConfirmTitle'), t('workout.deleteConfirmBody'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      { text: t('workout.delete'), style: 'destructive', onPress: () => void remove(sessionId) },
+    ]);
 
   const session = state.status === 'ready' ? state.data.session : null;
   const picked = state.status === 'ready' ? state.data.picked : null;
@@ -320,7 +344,18 @@ export function WorkoutSession({ id, pickedExerciseId }: Props) {
             />
           </View>
         ) : (
-          <Button label={t('workout.done')} onPress={() => router.dismissTo('/')} />
+          <>
+            {deleteFailed ? <InlineError message={t('workout.deleteError')} /> : null}
+            <View style={styles.footer}>
+              <Button
+                label={t('workout.delete')}
+                variant="secondary"
+                onPress={() => confirmDelete(session.id)}
+                style={styles.flex}
+              />
+              <Button label={t('workout.done')} onPress={goBackOrHome} style={styles.flex} />
+            </View>
+          </>
         )}
       </ScrollView>
     </Screen>

@@ -34,6 +34,7 @@ const mockWorkouts: jest.Mocked<WorkoutRepository> = {
   updateSet: jest.fn(),
   deleteSet: jest.fn(),
   endSession: jest.fn(),
+  deleteSession: jest.fn(),
   listSessions: jest.fn(),
   setsBetween: jest.fn(),
   lastSetOf: jest.fn(),
@@ -45,6 +46,7 @@ const mockShooting: jest.Mocked<ShootingRepository> = {
   addShot: jest.fn(),
   undoLastShot: jest.fn(),
   endSession: jest.fn(),
+  deleteSession: jest.fn(),
   listSessions: jest.fn(),
   shotsBetween: jest.fn(),
 };
@@ -169,5 +171,11 @@ describe('Home and the player profile', () => {
     await fireEvent.press(await screen.findByLabelText('Settings'));
     expect(mockPush).toHaveBeenCalledWith('/settings');
     expect(mockPush).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens the full history from See all next to the recent activity', async () => {
+    await render(<Home />);
+    await fireEvent.press(await screen.findByLabelText('See all activity'));
+    expect(mockPush).toHaveBeenCalledWith('/history');
   });
 });

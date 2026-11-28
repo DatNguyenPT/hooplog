@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { formatDateTime, formatPercent } from '@/shared/i18n/format';
 import { Button } from '@/shared/ui/Button';
 import { EmptyView, ErrorView, InlineError, LoadingView } from '@/shared/ui/StateViews';
+import { goBackOrHome } from '@/shared/ui/navigation';
 import { useTheme } from '@/shared/ui/theme';
 import { useLoad } from '@/shared/ui/useLoad';
 import { useShootingRepository } from '../data/shootingRepository';
@@ -55,6 +56,29 @@ export function ShootingSession({ id }: { id: string }) {
             router.dismissTo('/');
           }),
       },
+    ]);
+
+  // Only an ended session offers Delete; the repository refuses an open one as well.
+  const [deleteFailed, setDeleteFailed] = useState(false);
+  // Two quick taps on Delete can stack two dialogs; confirming both must leave the screen once,
+  // not go back twice and pop the screen behind it as well.
+  const deleting = useRef(false);
+  const remove = async (sessionId: string) => {
+    if (deleting.current) return;
+    deleting.current = true;
+    setDeleteFailed(false);
+    try {
+      await repo.deleteSession(sessionId);
+      goBackOrHome();
+    } catch {
+      deleting.current = false;
+      setDeleteFailed(true);
+    }
+  };
+  const confirmDelete = (sessionId: string) =>
+    Alert.alert(t('session.deleteConfirmTitle'), t('session.deleteConfirmBody'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      { text: t('session.delete'), style: 'destructive', onPress: () => void remove(sessionId) },
     ]);
 
   const session = state.status === 'ready' ? state.data : null;
@@ -183,7 +207,18 @@ export function ShootingSession({ id }: { id: string }) {
           </View>
         </>
       ) : (
-        <Button label={t('session.done')} onPress={() => router.dismissTo('/')} />
+        <>
+          {deleteFailed ? <InlineError message={t('session.deleteError')} /> : null}
+          <View style={styles.footer}>
+            <Button
+              label={t('session.delete')}
+              variant="secondary"
+              onPress={() => confirmDelete(session.id)}
+              style={styles.flex}
+            />
+            <Button label={t('session.done')} onPress={goBackOrHome} style={styles.flex} />
+          </View>
+        </>
       )}
     </Screen>
   );

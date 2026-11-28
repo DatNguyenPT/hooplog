@@ -36,6 +36,11 @@ export interface ShootingRepository {
   undoLastShot(sessionId: string): Promise<void>;
   /** Closes the session; a session with no shots is discarded. */
   endSession(sessionId: string): Promise<void>;
+  /**
+   * Soft-deletes an ended session and its shots in one transaction. An open session is never
+   * deleted here (it is ended or discarded through End session) and the call rejects.
+   */
+  deleteSession(sessionId: string): Promise<void>;
   listSessions(limit: number): Promise<SessionListItem[]>;
   /** Resolved attempts (made or missed) taken in [fromIso, toIso). Used to measure progress against a plan. */
   shotsBetween(fromIso: string, toIso: string): Promise<{ takenAt: string }[]>;
@@ -135,6 +140,26 @@ export function createShootingRepository(db: SQLiteDatabase): ShootingRepository
         now,
         sessionId,
       ]);
+    },
+
+    async deleteSession(sessionId) {
+      const now = nowIso();
+      await db.withTransactionAsync(async () => {
+        const session = await db.getFirstAsync<{ ended_at: string | null }>(
+          'SELECT ended_at FROM shooting_session WHERE id = ? AND deleted_at IS NULL',
+          [sessionId],
+        );
+        if (!session) return; // already gone
+        if (session.ended_at === null) throw new Error('An open session cannot be deleted');
+        await db.runAsync(
+          'UPDATE shot SET deleted_at = ?, updated_at = ? WHERE session_id = ? AND deleted_at IS NULL',
+          [now, now, sessionId],
+        );
+        await db.runAsync(
+          'UPDATE shooting_session SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL',
+          [now, now, sessionId],
+        );
+      });
     },
 
     async shotsBetween(fromIso, toIso) {
