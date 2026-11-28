@@ -88,6 +88,26 @@
     "setCount_one": "{{count}} set",
     "setCount_other": "{{count}} sets"
   },
+  "restTimer": {
+    "title": "Rest",
+    "remaining_one": "Rest, {{count}} second left",
+    "remaining_other": "Rest, {{count}} seconds left",
+    "length": "Rest length {{time}}",
+    "done": "Rest done",
+    "doneHint": "Time for your next set.",
+    "doneAnnouncement": "Rest done. Time for your next set.",
+    "preset": "{{seconds}} s",
+    "presetLabel_one": "Rest for {{count}} second",
+    "presetLabel_other": "Rest for {{count}} seconds",
+    "less": "-{{seconds}} s",
+    "lessLabel_one": "{{count}} second less",
+    "lessLabel_other": "{{count}} seconds less",
+    "more": "+{{seconds}} s",
+    "moreLabel_one": "{{count}} second more",
+    "moreLabel_other": "{{count}} seconds more",
+    "skip": "Skip rest",
+    "dismiss": "Close"
+  },
   "set": {
     "reps_one": "{{count}} rep",
     "reps_other": "{{count}} reps",
