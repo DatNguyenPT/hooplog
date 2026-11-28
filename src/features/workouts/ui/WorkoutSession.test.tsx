@@ -495,6 +495,22 @@ describe('WorkoutSession rest timer', () => {
     expect(screen.queryByText('Could not save that. Please try again.')).toBeNull();
   });
 
+  it('keeps the length read before when a later profile read fails', async () => {
+    resetRestLength();
+    mockProfiles.getProfile.mockResolvedValueOnce({
+      displayName: null,
+      onboardedAt: '2026-01-01T08:00:00.000Z',
+      restSeconds: 90,
+    });
+    const first = await render(<WorkoutSession id="w1" />);
+    await waitFor(() => expect(mockProfiles.getProfile).toHaveBeenCalledTimes(1));
+    await first.unmount();
+    mockProfiles.getProfile.mockRejectedValue(new Error('boom'));
+    await openPlank();
+    await logPlank('45');
+    expect(await screen.findByLabelText('Rest, 90 seconds left')).toBeTruthy();
+  });
+
   it('uses 60 seconds when the profile cannot be read, and the screen still works', async () => {
     resetRestLength();
     mockProfiles.getProfile.mockRejectedValue(new Error('boom'));
@@ -614,6 +630,41 @@ describe('WorkoutSession faster logging', () => {
     );
     expect(await screen.findByRole('timer')).toBeTruthy();
     expect(mockRepo.getSession).toHaveBeenCalledTimes(2);
+  });
+
+  it('is a secondary button, so the log button stays the one primary action', async () => {
+    mockRepo.getSession.mockResolvedValue(withSquats());
+    await render(<WorkoutSession id="w1" />);
+    const repeat = await screen.findByLabelText('Repeat last set: Squat, 5 reps at 100 kg');
+    expect(repeat).toHaveStyle({ backgroundColor: 'transparent' });
+    expect(screen.getByLabelText('Add set')).not.toHaveStyle({ backgroundColor: 'transparent' });
+  });
+
+  it('never overwrites what the player typed when a reload brings a newer last set', async () => {
+    mockRepo.getSession.mockResolvedValueOnce(withSquats());
+    await render(<WorkoutSession id="w1" />);
+    expect(await screen.findByText('Last set: 5 reps at 100 kg')).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText('Reps'), '8');
+
+    // Repeat logs another set and reloads; the newest set is now 7 reps (logged elsewhere meanwhile).
+    mockRepo.getSession.mockResolvedValue(
+      noSets({
+        groups: [
+          {
+            exercise: squat,
+            sets: [
+              squatSet('s1', 5, 100),
+              squatSet('s2', 5, 100),
+              { ...squatSet('s3', 7, 100), loggedAt: '2026-05-01T10:09:00.000Z' },
+            ],
+          },
+        ],
+      }),
+    );
+    await fireEvent.press(screen.getByLabelText('Repeat last set: Squat, 5 reps at 100 kg'));
+    expect(await screen.findByText('Last set: 7 reps at 100 kg')).toBeTruthy();
+    expect(screen.getByLabelText('Reps').props.value).toBe('8');
+    expect(screen.getByLabelText('Weight (kg)').props.value).toBe('100');
   });
 
   it('logs one set for a hurried double tap', async () => {

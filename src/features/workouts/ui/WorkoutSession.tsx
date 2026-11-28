@@ -47,16 +47,17 @@ export function WorkoutSession({ id, pickedExerciseId }: Props) {
     const [session, picked, earlier, savedRestS] = await Promise.all([
       repo.getSession(id),
       pickedExerciseId ? exerciseRepo.get(pickedExerciseId) : Promise.resolve(null),
-      // Conveniences: if either read fails the screen still works, without a prefill or with 60 s.
+      // Conveniences: if either read fails the screen still works, without a prefill or with the
+      // rest length read before (60 s if none).
       pickedExerciseId
         ? repo.lastSetOf(pickedExerciseId, id).catch(() => null)
         : Promise.resolve(null),
       profiles
         .getProfile()
-        .then((p) => p.restSeconds)
+        .then((p) => ({ seconds: p.restSeconds }))
         .catch(() => null),
     ]);
-    rememberSavedRestLength(savedRestS);
+    if (savedRestS) rememberSavedRestLength(savedRestS.seconds);
     return { session, picked, earlier };
   }, [repo, exerciseRepo, profiles, id, pickedExerciseId]);
   const { state, reload } = useLoad(load);
@@ -272,6 +273,7 @@ export function WorkoutSession({ id, pickedExerciseId }: Props) {
               exercise: repeat.exercise,
               details: repeat.details,
             })}
+            variant="secondary"
             onPress={() => void repeatLast()}
             disabled={repeating}
           />

@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { Alert } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
+import { resetRestLength } from '@/features/workouts/ui/restLength';
 import { backupFiles } from '../data/backupFiles';
 import { useBackupRepository } from '../data/backupRepository';
 import { isEmptySummary, parseBackup, summarizeBackup, type DataSummary } from '../domain/backup';
@@ -50,6 +51,8 @@ export function useDataActions(current: DataSummary, reload: () => void) {
   const restore = (file: BackupFile) =>
     run('restoreFailed', async () => {
       await backups.restore(file);
+      // The rest length picked in this app run must not win over the restored profile's.
+      resetRestLength();
       reload();
       return { type: 'restored' };
     });
@@ -76,6 +79,7 @@ export function useDataActions(current: DataSummary, reload: () => void) {
   const deleteAll = () =>
     run('deleteFailed', async () => {
       await backups.deleteAll();
+      resetRestLength();
       backupFiles.removeExports();
       // Home finds the profile gone and shows the welcome screen again.
       router.dismissTo('/');

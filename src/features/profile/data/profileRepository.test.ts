@@ -216,6 +216,35 @@ describe('saved rest length', () => {
     expect((await profiles.getProfile()).restSeconds).toBe(600);
   });
 
+  it('keeps one row and the last value for saves fired together, from any screen', async () => {
+    const { sqlite, db, migrationDb } = openDb();
+    await runMigrations(migrationDb, migrations);
+    // Two screens, two repositories, one database; nobody awaits between taps.
+    const timer = createProfileRepository(db as never);
+    const settings = createProfileRepository(db as never);
+    await Promise.all([
+      timer.saveRestSeconds(75),
+      timer.saveRestSeconds(90),
+      settings.saveDisplayName('Lan'),
+      timer.saveRestSeconds(105),
+    ]);
+    expect(rows(sqlite)).toHaveLength(1);
+    expect(await settings.getProfile()).toEqual({
+      displayName: 'Lan',
+      onboardedAt: null,
+      restSeconds: 105,
+    });
+  });
+
+  it('carries on with the next save after one fails', async () => {
+    const { profiles } = await setup();
+    await Promise.all([
+      expect(profiles.saveRestSeconds(601)).rejects.toThrow(/CHECK/),
+      profiles.saveRestSeconds(30),
+    ]);
+    expect((await profiles.getProfile()).restSeconds).toBe(30);
+  });
+
   it('reads as null for a profile saved before migration 7', async () => {
     const { profiles } = await setup();
     await profiles.saveDisplayName('Dat');

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { Alert } from 'react-native';
 
+import { getRestLength, setRestLength } from '@/features/workouts/ui/restLength';
 import '@/shared/i18n';
 import type { BackupFiles } from '../data/backupFiles';
 import type { BackupRepository } from '../data/backupRepository';
@@ -250,6 +251,7 @@ describe('restoring', () => {
   });
 
   it('restores once the player confirms, and shows the new counts', async () => {
+    setRestLength(90);
     mockRepo.summarize
       .mockResolvedValueOnce(phone)
       .mockResolvedValue({ ...none, shootingSessions: 1, shots: 2 });
@@ -262,6 +264,8 @@ describe('restoring', () => {
     expect(await screen.findByText('Backup restored.')).toBeTruthy();
     expect(mockRepo.restore).toHaveBeenCalledTimes(1);
     expect(mockRepo.restore.mock.calls[0]?.[0].data.shot).toHaveLength(2);
+    // The length picked before the restore no longer wins over the restored profile's.
+    expect(getRestLength()).toBe(60);
     expect(await screen.findByText('1 shooting session')).toBeTruthy();
     expect(screen.queryByText('2 shooting sessions')).toBeNull();
   });
@@ -316,6 +320,7 @@ describe('restoring', () => {
   });
 
   it('tells the player their data is unchanged when the restore fails', async () => {
+    setRestLength(90);
     mockRepo.restore.mockRejectedValueOnce(new BackupError('restoreFailed'));
     const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
     await render(<DataScreen />);
@@ -330,6 +335,7 @@ describe('restoring', () => {
     ).toBeTruthy();
     expect(screen.queryByText('Backup restored.')).toBeNull();
     expect(screen.getByText('2 shooting sessions')).toBeTruthy();
+    expect(getRestLength()).toBe(90);
   });
 });
 
@@ -348,6 +354,7 @@ describe('deleting everything', () => {
   });
 
   it('deletes everything once the player confirms, clears the exports and goes home', async () => {
+    setRestLength(90);
     const alertSpy = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
     await render(<DataScreen />);
     await fireEvent.press(await screen.findByLabelText('Delete all my data'));
@@ -356,6 +363,7 @@ describe('deleting everything', () => {
     await waitFor(() => expect(mockDismissTo).toHaveBeenCalledWith('/'));
     expect(mockRepo.deleteAll).toHaveBeenCalledTimes(1);
     expect(mockFiles.removeExports).toHaveBeenCalledTimes(1);
+    expect(getRestLength()).toBe(60);
   });
 
   it('stays here and says so when the delete fails', async () => {

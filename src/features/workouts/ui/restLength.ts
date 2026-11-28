@@ -25,7 +25,10 @@ export function rememberSavedRestLength(seconds: number | null): void {
   savedRestS = seconds === null ? null : clampRest(seconds);
 }
 
-/** Back to a fresh app run: nothing picked, nothing read. For tests. */
+/**
+ * Back to a fresh app run: nothing picked, nothing read. Called when the player's data is replaced
+ * (restore) or deleted, so the next timer starts from the profile as it now is, and by tests.
+ */
 export function resetRestLength(): void {
   chosenRestS = null;
   savedRestS = null;

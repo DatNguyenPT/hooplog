@@ -59,15 +59,32 @@ describe('useLoad', () => {
     expect(load).toHaveBeenCalledTimes(2);
   });
 
-  it('reloads after an inactive spell too, but not for a repeated active event', async () => {
+  it('does not reload after a brief inactive spell, nor for a repeated active event', async () => {
     const load = jest.fn().mockResolvedValue('x');
     await renderHook(() => useLoad(load));
     await waitFor(() => expect(load).toHaveBeenCalledTimes(1));
     await appBecomes('active');
+    await appBecomes('inactive');
+    await appBecomes('active');
+    await act(async () => {});
     expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it('reloads once for background, inactive, active, and again only after the next background', async () => {
+    const load = jest.fn().mockResolvedValue('x');
+    await renderHook(() => useLoad(load));
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(1));
+    await appBecomes('background');
     await appBecomes('inactive');
     await appBecomes('active');
     await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+    await appBecomes('inactive');
+    await appBecomes('active');
+    await act(async () => {});
+    expect(load).toHaveBeenCalledTimes(2);
+    await appBecomes('background');
+    await appBecomes('active');
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(3));
   });
 
   it('stops listening when the screen loses focus', async () => {
