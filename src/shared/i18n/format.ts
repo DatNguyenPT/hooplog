@@ -34,6 +34,24 @@ export function formatWeekdayDate(date: Date): string {
   });
 }
 
+/** "Sun, Nov 1", with the year added when it is not the current one ("Sun, Nov 1, 2025"). */
+export function formatDayHeading(date: Date, now: Date): string {
+  return date.toLocaleDateString(i18next.language, {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    ...(date.getFullYear() === now.getFullYear() ? {} : { year: 'numeric' }),
+  });
+}
+
+/** "6:05 PM": the time of day, where the date is shown elsewhere. */
+export function formatTime(iso: string): string {
+  return new Date(iso).toLocaleTimeString(i18next.language, {
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
 /** "November 2026". */
 export function formatMonthYear(date: Date): string {
   return date.toLocaleDateString(i18next.language, { month: 'long', year: 'numeric' });

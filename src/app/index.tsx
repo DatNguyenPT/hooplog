@@ -25,7 +25,7 @@ import { EmptyView, ErrorView, InlineError, LoadingView } from '@/shared/ui/Stat
 import { useTheme } from '@/shared/ui/theme';
 import { useLoad } from '@/shared/ui/useLoad';
 
-/** Home shows only the 50 most recent shooting sessions and workouts, each; there is no paging yet. */
+/** Home shows only the 50 most recent shooting sessions and workouts, each; History (See all) pages through everything. */
 const RECENT_SESSION_LIMIT = 50;
 
 type Activity =
@@ -157,9 +157,21 @@ export default function Home() {
                   style={styles.link}
                 />
               </View>
-              <Text accessibilityRole="header" style={[styles.section, { color: theme.textMuted }]}>
-                {t('home.recent')}
-              </Text>
+              <View style={styles.sectionRow}>
+                <Text
+                  accessibilityRole="header"
+                  style={[styles.section, { color: theme.textMuted }]}
+                >
+                  {t('home.recent')}
+                </Text>
+                <Button
+                  label={t('home.seeAll')}
+                  accessibilityLabel={t('home.seeAllLabel')}
+                  variant="secondary"
+                  fontSize={15}
+                  onPress={() => router.push('/history')}
+                />
+              </View>
             </>
           }
           ListEmptyComponent={<EmptyView title={t('home.emptyTitle')} hint={t('home.emptyHint')} />}
@@ -226,7 +238,16 @@ const styles = StyleSheet.create({
   cta: { minHeight: 64, marginBottom: 8 },
   links: { flexDirection: 'row', gap: 8, marginTop: 16 },
   link: { flex: 1 },
-  section: { fontSize: 14, fontWeight: '700', marginTop: 24, marginBottom: 8 },
+  sectionRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginTop: 16,
+    marginBottom: 8,
+  },
+  section: { flexShrink: 1, fontSize: 14, fontWeight: '700' },
   list: { gap: 8, paddingBottom: 24 },
   row: {
     minHeight: 64,

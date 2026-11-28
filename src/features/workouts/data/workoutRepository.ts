@@ -40,6 +40,11 @@ export interface WorkoutRepository {
   deleteSet(setId: string): Promise<void>;
   /** Closes the workout; a workout with no sets is discarded. */
   endSession(sessionId: string): Promise<void>;
+  /**
+   * Soft-deletes an ended workout and its sets in one transaction. An open workout is never
+   * deleted here (it is ended or discarded through End workout) and the call rejects.
+   */
+  deleteSession(sessionId: string): Promise<void>;
   listSessions(limit: number): Promise<WorkoutListItem[]>;
   /** Live sets logged in [fromIso, toIso), as ISO-8601 UTC strings. Used to measure progress against a plan. */
   setsBetween(fromIso: string, toIso: string): Promise<{ exerciseId: string; loggedAt: string }[]>;
@@ -189,6 +194,26 @@ export function createWorkoutRepository(db: SQLiteDatabase): WorkoutRepository {
         'UPDATE workout_session SET ended_at = ?, updated_at = ? WHERE id = ? AND ended_at IS NULL',
         [now, now, sessionId],
       );
+    },
+
+    async deleteSession(sessionId) {
+      const now = nowIso();
+      await db.withTransactionAsync(async () => {
+        const session = await db.getFirstAsync<{ ended_at: string | null }>(
+          'SELECT ended_at FROM workout_session WHERE id = ? AND deleted_at IS NULL',
+          [sessionId],
+        );
+        if (!session) return; // already gone
+        if (session.ended_at === null) throw new Error('An open workout cannot be deleted');
+        await db.runAsync(
+          'UPDATE workout_set SET deleted_at = ?, updated_at = ? WHERE session_id = ? AND deleted_at IS NULL',
+          [now, now, sessionId],
+        );
+        await db.runAsync(
+          'UPDATE workout_session SET deleted_at = ?, updated_at = ? WHERE id = ? AND deleted_at IS NULL',
+          [now, now, sessionId],
+        );
+      });
     },
 
     async setsBetween(fromIso, toIso) {

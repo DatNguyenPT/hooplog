@@ -7,6 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { formatDateTime, formatPercent } from '@/shared/i18n/format';
 import { Button } from '@/shared/ui/Button';
 import { EmptyView, ErrorView, InlineError, LoadingView } from '@/shared/ui/StateViews';
+import { goBackOrHome } from '@/shared/ui/navigation';
 import { useTheme } from '@/shared/ui/theme';
 import { useLoad } from '@/shared/ui/useLoad';
 import { useShootingRepository } from '../data/shootingRepository';
@@ -55,6 +56,23 @@ export function ShootingSession({ id }: { id: string }) {
             router.dismissTo('/');
           }),
       },
+    ]);
+
+  // Only an ended session offers Delete; the repository refuses an open one as well.
+  const [deleteFailed, setDeleteFailed] = useState(false);
+  const remove = async (sessionId: string) => {
+    setDeleteFailed(false);
+    try {
+      await repo.deleteSession(sessionId);
+      goBackOrHome();
+    } catch {
+      setDeleteFailed(true);
+    }
+  };
+  const confirmDelete = (sessionId: string) =>
+    Alert.alert(t('session.deleteConfirmTitle'), t('session.deleteConfirmBody'), [
+      { text: t('common.cancel'), style: 'cancel' },
+      { text: t('session.delete'), style: 'destructive', onPress: () => void remove(sessionId) },
     ]);
 
   const session = state.status === 'ready' ? state.data : null;
@@ -183,7 +201,18 @@ export function ShootingSession({ id }: { id: string }) {
           </View>
         </>
       ) : (
-        <Button label={t('session.done')} onPress={() => router.dismissTo('/')} />
+        <>
+          {deleteFailed ? <InlineError message={t('session.deleteError')} /> : null}
+          <View style={styles.footer}>
+            <Button
+              label={t('session.delete')}
+              variant="secondary"
+              onPress={() => confirmDelete(session.id)}
+              style={styles.flex}
+            />
+            <Button label={t('session.done')} onPress={goBackOrHome} style={styles.flex} />
+          </View>
+        </>
       )}
     </Screen>
   );
