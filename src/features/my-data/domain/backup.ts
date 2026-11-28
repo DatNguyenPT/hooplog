@@ -4,6 +4,7 @@ import {
   BACKUP_FORMAT,
   backupSchema,
   backupSchemaV1,
+  backupSchemaV2,
   type BackupData,
   type BackupFile,
 } from './backupSchema';
@@ -86,8 +87,11 @@ export function parseBackup(text: string): BackupFile {
   if (typeof json.format === 'number' && json.format > BACKUP_FORMAT) {
     throw new BackupError('newerVersion');
   }
-  // A file from before shot zones is read too, as a file whose shots have no zone.
-  const parsed = (json.format === 1 ? backupSchemaV1 : backupSchema).safeParse(json);
+  // Older files are read too: before shot zones (1) their shots have no zone, and before the
+  // saved rest length (1 and 2) their profile has none.
+  const schema =
+    json.format === 1 ? backupSchemaV1 : json.format === 2 ? backupSchemaV2 : backupSchema;
+  const parsed = schema.safeParse(json);
   if (!parsed.success) throw new BackupError('damaged', { cause: parsed.error });
   if (!isConsistent(parsed.data.data)) throw new BackupError('damaged');
   return parsed.data;

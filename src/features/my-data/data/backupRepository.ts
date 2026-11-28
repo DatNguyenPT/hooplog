@@ -78,7 +78,7 @@ const PLAN_ITEM: TableSpec = {
   ],
   where: `${LIVE} AND plan_id IN (SELECT id FROM training_plan WHERE ${LIVE})`,
 };
-const PROFILE_COLUMNS = ['id', 'display_name', 'onboarded_at', ...STAMPS];
+const PROFILE_COLUMNS = ['id', 'display_name', 'onboarded_at', 'rest_seconds', ...STAMPS];
 
 /** Parents before the rows that point at them: the order rows can be put back in. */
 const TABLES: readonly TableSpec[] = [

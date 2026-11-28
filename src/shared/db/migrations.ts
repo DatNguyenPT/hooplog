@@ -170,4 +170,13 @@ export const migrations: Migration[] = [
       ALTER TABLE shot ADD COLUMN zone TEXT CHECK (zone IS NULL OR zone IN ('paint','free_throw','mid_range','corner_three','wing_three','top_three'));
     `,
   },
+  {
+    version: 7,
+    sql: `
+      -- The rest between sets the player chose last, in whole seconds; null = never chosen (the app uses 60 s).
+      -- Saved like the name: the first save creates the profile row, reading never writes.
+      -- The limits are MIN_REST_S and MAX_REST_S in src/features/workouts/domain/restTimer.ts.
+      ALTER TABLE profile ADD COLUMN rest_seconds INTEGER CHECK (rest_seconds IS NULL OR rest_seconds BETWEEN 15 AND 600);
+    `,
+  },
 ];

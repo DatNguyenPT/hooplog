@@ -43,7 +43,15 @@ export interface WorkoutRepository {
   listSessions(limit: number): Promise<WorkoutListItem[]>;
   /** Live sets logged in [fromIso, toIso), as ISO-8601 UTC strings. Used to measure progress against a plan. */
   setsBetween(fromIso: string, toIso: string): Promise<{ exerciseId: string; loggedAt: string }[]>;
+  /**
+   * The most recent live set of an exercise, to start the next one from: this workout's latest if
+   * it has one, otherwise the latest of the last workout that had the exercise. Null if never done.
+   */
+  lastSetOf(exerciseId: string, sessionId: string): Promise<LastSet | null>;
 }
+
+/** A set found by `lastSetOf`, with where it came from. */
+export type LastSet = WorkoutSet & { sessionId: string; inThisSession: boolean };
 
 type SetRow = {
   id: string;
@@ -191,6 +199,24 @@ export function createWorkoutRepository(db: SQLiteDatabase): WorkoutRepository {
         [fromIso, toIso],
       );
       return rows.map((r) => ({ exerciseId: r.exercise_id, loggedAt: r.logged_at }));
+    },
+
+    async lastSetOf(exerciseId, sessionId) {
+      // This workout's sets sort first; then the newest set of a live workout wins.
+      const row = await db.getFirstAsync<SetRow>(
+        `SELECT ${SET_COLUMNS} FROM workout_set s
+         JOIN workout_session w ON w.id = s.session_id
+         WHERE s.exercise_id = ? AND s.deleted_at IS NULL AND w.deleted_at IS NULL
+         ORDER BY (s.session_id = ?) DESC, s.logged_at DESC, s.rowid DESC
+         LIMIT 1`,
+        [exerciseId, sessionId],
+      );
+      if (!row) return null;
+      return {
+        ...toSet(row),
+        sessionId: row.session_id,
+        inThisSession: row.session_id === sessionId,
+      };
     },
 
     async listSessions(limit) {

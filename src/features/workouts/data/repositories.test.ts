@@ -223,6 +223,81 @@ describe('workout repository', () => {
     );
     expect(recent.map((s) => s.exerciseId)).toEqual([PUSH_UP]);
   });
+
+  describe('lastSetOf', () => {
+    const at = (day: number, hour: number) =>
+      `2026-01-${String(day).padStart(2, '0')}T${String(hour).padStart(2, '0')}:00:00.000Z`;
+
+    /** Two ended workouts and an open one, with sets at fixed times. */
+    async function history() {
+      const { workouts, sqlite } = await setup();
+      const session = sqlite.prepare(
+        'INSERT INTO workout_session (id, started_at, ended_at, created_at, updated_at, deleted_at) VALUES (?, ?, ?, ?, ?, ?)',
+      );
+      const set = sqlite.prepare(
+        'INSERT INTO workout_set (id, session_id, exercise_id, logged_at, reps, weight_kg, created_at, updated_at, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      );
+      session.run('old', at(1, 8), at(1, 9), at(1, 8), at(1, 9), null);
+      session.run('last', at(3, 8), at(3, 9), at(3, 8), at(3, 9), null);
+      session.run('now', at(5, 8), null, at(5, 8), at(5, 8), null);
+      set.run('old-1', 'old', SQUAT, at(1, 8), 5, 80, at(1, 8), at(1, 8), null);
+      set.run('last-1', 'last', SQUAT, at(3, 8), 8, 90, at(3, 8), at(3, 8), null);
+      set.run('last-2', 'last', SQUAT, at(3, 9), 10, 95, at(3, 9), at(3, 9), null);
+      set.run('last-x', 'last', SQUAT, at(3, 10), 1, 200, at(3, 10), at(3, 10), at(3, 11));
+      return { workouts, sqlite, session, set };
+    }
+
+    it('starts from the latest set of the last workout that had the exercise', async () => {
+      const { workouts } = await history();
+      expect(await workouts.lastSetOf(SQUAT, 'now')).toEqual({
+        id: 'last-2',
+        sessionId: 'last',
+        inThisSession: false,
+        exerciseId: SQUAT,
+        loggedAt: at(3, 9),
+        reps: 10,
+        weightKg: 95,
+        durationS: null,
+        distanceM: null,
+      });
+    });
+
+    it('prefers this workout’s own latest set, even one logged at an earlier clock time', async () => {
+      const { workouts, set } = await history();
+      // A phone clock set back must not make an older workout win over this one.
+      set.run('now-1', 'now', SQUAT, at(2, 8), 6, 100, at(5, 8), at(5, 8), null);
+      expect(await workouts.lastSetOf(SQUAT, 'now')).toMatchObject({
+        id: 'now-1',
+        inThisSession: true,
+        reps: 6,
+        weightKg: 100,
+      });
+      set.run('now-2', 'now', SQUAT, at(2, 8), 7, 100, at(5, 9), at(5, 9), null);
+      // Same time: the one logged later wins.
+      expect((await workouts.lastSetOf(SQUAT, 'now'))?.id).toBe('now-2');
+    });
+
+    it('skips deleted sets and sets of deleted workouts', async () => {
+      const { workouts, sqlite } = await history();
+      sqlite.exec(`UPDATE workout_session SET deleted_at = '${at(4, 0)}' WHERE id = 'last'`);
+      expect((await workouts.lastSetOf(SQUAT, 'now'))?.id).toBe('old-1');
+    });
+
+    it('is null for an exercise never done', async () => {
+      const { workouts } = await history();
+      expect(await workouts.lastSetOf(PUSH_UP, 'now')).toBeNull();
+    });
+
+    it('finds a set just logged through the repository', async () => {
+      const { workouts } = await setup();
+      const id = await workouts.startOrResumeSession();
+      await workouts.addSet(id, PUSH_UP, reps(12));
+      expect(await workouts.lastSetOf(PUSH_UP, id)).toMatchObject({
+        reps: 12,
+        inThisSession: true,
+      });
+    });
+  });
 });
 
 describe('migration v2 -> v3', () => {

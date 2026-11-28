@@ -44,12 +44,16 @@ describe('needsWelcome', () => {
   });
 
   it('is true when only a name was saved', () => {
-    expect(needsWelcome({ displayName: 'Dat', onboardedAt: null })).toBe(true);
+    expect(needsWelcome({ displayName: 'Dat', onboardedAt: null, restSeconds: null })).toBe(true);
   });
 
   it('is false once the welcome screen was completed or skipped', () => {
-    expect(needsWelcome({ displayName: null, onboardedAt: '2026-11-01T08:00:00.000Z' })).toBe(
-      false,
-    );
+    expect(
+      needsWelcome({
+        displayName: null,
+        onboardedAt: '2026-11-01T08:00:00.000Z',
+        restSeconds: null,
+      }),
+    ).toBe(false);
   });
 });

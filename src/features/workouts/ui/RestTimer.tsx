@@ -26,13 +26,15 @@ type Props = {
   /** When the rest started (epoch ms, from `Date.now()` as the set was logged). */
   startedAt: number;
   onDismiss: () => void;
+  /** Called with each length the player picks, already clamped, so it can be saved. */
+  onLengthChange?: (seconds: number) => void;
 };
 
 /**
  * Counts down the rest after a set. Remount it (a new `key`) to start a new rest. Screen readers get
  * a label that changes once a second and one announcement at the end, never a spoken tick.
  */
-export function RestTimer({ startedAt, onDismiss }: Props) {
+export function RestTimer({ startedAt, onDismiss, onLengthChange }: Props) {
   const { t } = useTranslation();
   const theme = useTheme();
   const [lengthS, setLengthS] = useState(getRestLength);
@@ -58,8 +60,9 @@ export function RestTimer({ startedAt, onDismiss }: Props) {
   }, [done, endsAt, t]);
 
   const chooseLength = (seconds: number) => {
-    setLengthS(seconds);
-    setRestLength(seconds);
+    const chosen = setRestLength(seconds);
+    setLengthS(chosen);
+    onLengthChange?.(chosen);
   };
 
   const pickPreset = (seconds: number) => {

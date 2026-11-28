@@ -9,6 +9,7 @@ const mockRepo: jest.Mocked<ProfileRepository> = {
   getProfile: jest.fn(),
   saveDisplayName: jest.fn(),
   completeOnboarding: jest.fn(),
+  saveRestSeconds: jest.fn(),
 };
 
 jest.mock('@/features/profile/data/profileRepository', () => ({
@@ -32,7 +33,11 @@ jest.mock('react-native-safe-area-context', () => ({
 const NAME_FIELD = 'Your name';
 const TOO_LONG = 'Keep your name to 40 characters or fewer.';
 const SAVE_FAILED = 'Could not save that. Please try again.';
-const named: Profile = { displayName: 'Dat', onboardedAt: '2026-01-01T08:00:00.000Z' };
+const named: Profile = {
+  displayName: 'Dat',
+  onboardedAt: '2026-01-01T08:00:00.000Z',
+  restSeconds: null,
+};
 
 beforeEach(() => {
   // RNTL waits run outside act(); React logs a harmless notice for our promise-driven state updates.
@@ -82,7 +87,11 @@ describe('Settings screen', () => {
   });
 
   it('starts with an empty field when no name has been saved', async () => {
-    mockRepo.getProfile.mockResolvedValue({ displayName: null, onboardedAt: null });
+    mockRepo.getProfile.mockResolvedValue({
+      displayName: null,
+      onboardedAt: null,
+      restSeconds: null,
+    });
     await render(<SettingsScreen />);
     expect((await screen.findByLabelText(NAME_FIELD)).props.value).toBe('');
   });

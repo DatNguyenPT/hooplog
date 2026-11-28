@@ -3,7 +3,12 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { vibrateBriefly } from '@/shared/device/vibration';
 import '@/shared/i18n';
-import { getRestLength, setRestLength } from './restLength';
+import {
+  getRestLength,
+  rememberSavedRestLength,
+  resetRestLength,
+  setRestLength,
+} from './restLength';
 import { RestTimer } from './RestTimer';
 
 jest.mock('@/shared/device/vibration', () => ({ vibrateBriefly: jest.fn() }));
@@ -21,6 +26,7 @@ const clock = () => screen.getByRole('timer');
 beforeEach(() => {
   jest.useFakeTimers({ now: T0 });
   jest.clearAllMocks();
+  resetRestLength();
   setRestLength(60);
   jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
 });
@@ -30,7 +36,11 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
-const start = () => render(<RestTimer startedAt={Date.now()} onDismiss={onDismiss} />);
+const onLengthChange = jest.fn();
+const start = () =>
+  render(
+    <RestTimer startedAt={Date.now()} onDismiss={onDismiss} onLengthChange={onLengthChange} />,
+  );
 
 describe('RestTimer', () => {
   it('starts at the chosen length with a readable label, then counts down', async () => {
@@ -124,6 +134,35 @@ describe('RestTimer', () => {
     expect(clock()).toHaveTextContent('10:00');
     expect(screen.getByText('Rest length 10:00')).toBeTruthy();
     expect(getRestLength()).toBe(600);
+  });
+
+  it('hands every picked length over to be saved, clamped', async () => {
+    await start();
+    expect(onLengthChange).not.toHaveBeenCalled();
+    await fireEvent.press(screen.getByLabelText('Rest for 120 seconds'));
+    await fireEvent.press(screen.getByLabelText('15 seconds more'));
+    expect(onLengthChange.mock.calls).toEqual([[120], [135]]);
+  });
+
+  it('starts from the saved length when nothing was picked in this app run', async () => {
+    resetRestLength();
+    rememberSavedRestLength(90);
+    await start();
+    expect(clock()).toHaveTextContent('01:30');
+    expect(screen.getByLabelText('Rest for 90 seconds')).toBeSelected();
+  });
+
+  it('starts from 60 seconds when nothing was ever saved or picked', async () => {
+    resetRestLength();
+    rememberSavedRestLength(null);
+    await start();
+    expect(clock()).toHaveTextContent('01:00');
+  });
+
+  it('keeps a length picked in this app run over an older saved one read later', async () => {
+    setRestLength(45);
+    rememberSavedRestLength(120);
+    expect(getRestLength()).toBe(45);
   });
 
   it('ends the rest when more is removed than is left', async () => {

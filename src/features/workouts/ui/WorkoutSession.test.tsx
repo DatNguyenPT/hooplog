@@ -1,12 +1,13 @@
 import { AccessibilityInfo, Alert } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
+import type { ProfileRepository } from '@/features/profile/data/profileRepository';
 import type { ExerciseRepository } from '@/features/workouts/data/exerciseRepository';
 import type { WorkoutDetail, WorkoutRepository } from '@/features/workouts/data/workoutRepository';
 import type { Exercise } from '@/features/workouts/domain/exercise';
 import { vibrateBriefly } from '@/shared/device/vibration';
 import '@/shared/i18n';
-import { setRestLength } from './restLength';
+import { resetRestLength, setRestLength } from './restLength';
 import { WorkoutSession } from './WorkoutSession';
 
 const mockRepo: jest.Mocked<WorkoutRepository> = {
@@ -19,6 +20,13 @@ const mockRepo: jest.Mocked<WorkoutRepository> = {
   endSession: jest.fn(),
   listSessions: jest.fn(),
   setsBetween: jest.fn(),
+  lastSetOf: jest.fn(),
+};
+const mockProfiles: jest.Mocked<ProfileRepository> = {
+  getProfile: jest.fn(),
+  saveDisplayName: jest.fn(),
+  completeOnboarding: jest.fn(),
+  saveRestSeconds: jest.fn(),
 };
 const mockExercises: jest.Mocked<ExerciseRepository> = {
   list: jest.fn(),
@@ -34,6 +42,9 @@ jest.mock('@/features/workouts/data/workoutRepository', () => ({
 }));
 jest.mock('@/features/workouts/data/exerciseRepository', () => ({
   useExerciseRepository: () => mockExercises,
+}));
+jest.mock('@/features/profile/data/profileRepository', () => ({
+  useProfileRepository: () => mockProfiles,
 }));
 
 jest.mock('expo-router', () => {
@@ -102,6 +113,14 @@ beforeEach(() => {
   mockRepo.deleteSet.mockResolvedValue();
   mockRepo.endSession.mockResolvedValue();
   mockExercises.get.mockResolvedValue(null);
+  mockRepo.lastSetOf.mockResolvedValue(null);
+  mockProfiles.getProfile.mockResolvedValue({
+    displayName: null,
+    onboardedAt: '2026-01-01T08:00:00.000Z',
+    restSeconds: null,
+  });
+  mockProfiles.saveRestSeconds.mockResolvedValue();
+  resetRestLength();
 });
 
 afterEach(() => jest.restoreAllMocks());
@@ -445,5 +464,230 @@ describe('WorkoutSession rest timer', () => {
     await screen.findByText('Workout summary');
     expect(screen.queryByRole('timer')).toBeNull();
     expect(screen.queryByLabelText('Skip rest')).toBeNull();
+  });
+
+  it('starts from the length saved in the profile', async () => {
+    resetRestLength();
+    mockProfiles.getProfile.mockResolvedValue({
+      displayName: null,
+      onboardedAt: '2026-01-01T08:00:00.000Z',
+      restSeconds: 90,
+    });
+    await openPlank();
+    await logPlank('45');
+    expect(await screen.findByLabelText('Rest, 90 seconds left')).toBeTruthy();
+  });
+
+  it('saves each length the player picks to the profile', async () => {
+    await openPlank();
+    await logPlank('45');
+    await fireEvent.press(await screen.findByLabelText('Rest for 120 seconds'));
+    await fireEvent.press(screen.getByLabelText('15 seconds less'));
+    expect(mockProfiles.saveRestSeconds.mock.calls).toEqual([[120], [105]]);
+  });
+
+  it('keeps the picked length when saving it fails', async () => {
+    mockProfiles.saveRestSeconds.mockRejectedValue(new Error('disk full'));
+    await openPlank();
+    await logPlank('45');
+    await fireEvent.press(await screen.findByLabelText('Rest for 30 seconds'));
+    expect(screen.getByRole('timer')).toHaveTextContent('00:30');
+    expect(screen.queryByText('Could not save that. Please try again.')).toBeNull();
+  });
+
+  it('keeps the length read before when a later profile read fails', async () => {
+    resetRestLength();
+    mockProfiles.getProfile.mockResolvedValueOnce({
+      displayName: null,
+      onboardedAt: '2026-01-01T08:00:00.000Z',
+      restSeconds: 90,
+    });
+    const first = await render(<WorkoutSession id="w1" />);
+    await waitFor(() => expect(mockProfiles.getProfile).toHaveBeenCalledTimes(1));
+    await first.unmount();
+    mockProfiles.getProfile.mockRejectedValue(new Error('boom'));
+    await openPlank();
+    await logPlank('45');
+    expect(await screen.findByLabelText('Rest, 90 seconds left')).toBeTruthy();
+  });
+
+  it('uses 60 seconds when the profile cannot be read, and the screen still works', async () => {
+    resetRestLength();
+    mockProfiles.getProfile.mockRejectedValue(new Error('boom'));
+    await openPlank();
+    await logPlank('45');
+    expect(await screen.findByLabelText('Rest, 60 seconds left')).toBeTruthy();
+  });
+});
+
+describe('WorkoutSession faster logging', () => {
+  const squatEarlier = {
+    ...squatSet('old', 10, 40),
+    loggedAt: '2026-04-28T10:00:00.000Z',
+    sessionId: 'w0',
+    inThisSession: false,
+  };
+
+  it('prefills a newly picked exercise from the last workout that had it', async () => {
+    mockRepo.getSession.mockResolvedValue(noSets());
+    mockExercises.get.mockResolvedValue(squat);
+    mockRepo.lastSetOf.mockResolvedValue(squatEarlier);
+    await render(<WorkoutSession id="w1" pickedExerciseId="ex-squat" />);
+
+    expect(await screen.findByText('Last time: 10 reps at 40 kg')).toBeTruthy();
+    expect(mockRepo.lastSetOf).toHaveBeenCalledWith('ex-squat', 'w1');
+    expect(screen.getByLabelText('Reps').props.value).toBe('10');
+    expect(screen.getByLabelText('Weight (kg)').props.value).toBe('40');
+    // One tap logs it as it was.
+    await fireEvent.press(screen.getByLabelText('Add set'));
+    await waitFor(() =>
+      expect(mockRepo.addSet).toHaveBeenCalledWith('w1', 'ex-squat', {
+        reps: 10,
+        weightKg: 40,
+        durationS: null,
+        distanceM: null,
+      }),
+    );
+  });
+
+  it('prefills from this workout’s latest set of the exercise first', async () => {
+    mockRepo.getSession.mockResolvedValue(
+      noSets({
+        groups: [{ exercise: squat, sets: [squatSet('s1', 5, 100), squatSet('s2', 6, 102.5)] }],
+      }),
+    );
+    await render(<WorkoutSession id="w1" />);
+    expect(await screen.findByText('Last set: 6 reps at 102.5 kg')).toBeTruthy();
+    expect(screen.getByLabelText('Reps').props.value).toBe('6');
+    expect(screen.getByLabelText('Weight (kg)').props.value).toBe('102.5');
+  });
+
+  it('starts empty, with no hint, for an exercise never done', async () => {
+    mockRepo.getSession.mockResolvedValue(noSets());
+    mockExercises.get.mockResolvedValue(plank);
+    await render(<WorkoutSession id="w1" pickedExerciseId="ex-plank" />);
+    expect(await screen.findByLabelText('Duration (seconds)')).toBeTruthy();
+    expect(screen.getByLabelText('Duration (seconds)').props.value).toBe('');
+    expect(screen.queryByText(/^Last (time|set):/)).toBeNull();
+  });
+
+  it('still opens the form when the history lookup fails', async () => {
+    mockRepo.getSession.mockResolvedValue(noSets());
+    mockExercises.get.mockResolvedValue(squat);
+    mockRepo.lastSetOf.mockRejectedValue(new Error('boom'));
+    await render(<WorkoutSession id="w1" pickedExerciseId="ex-squat" />);
+    expect(await screen.findByText('Log a set: Squat')).toBeTruthy();
+    expect(screen.getByLabelText('Reps').props.value).toBe('');
+  });
+
+  it('has no repeat button before the first set, nor on a finished workout', async () => {
+    mockRepo.getSession.mockResolvedValue(noSets());
+    mockExercises.get.mockResolvedValue(squat);
+    mockRepo.lastSetOf.mockResolvedValue(squatEarlier);
+    await render(<WorkoutSession id="w1" pickedExerciseId="ex-squat" />);
+    await screen.findByText('Log a set: Squat');
+    // A set from an earlier workout prefills the form but is not repeated with one tap.
+    expect(screen.queryByLabelText(/^Repeat last set/)).toBeNull();
+
+    mockRepo.getSession.mockResolvedValue(withSquats({ endedAt: '2026-05-01T10:45:30.000Z' }));
+    await render(<WorkoutSession id="w1" />);
+    await screen.findByText('Workout summary');
+    expect(screen.queryByLabelText(/^Repeat last set/)).toBeNull();
+  });
+
+  it('repeats the latest set of the workout with one tap and starts the rest', async () => {
+    const plankSet = {
+      id: 'p1',
+      exerciseId: plank.id,
+      loggedAt: '2026-05-01T10:20:00.000Z',
+      reps: null,
+      weightKg: null,
+      durationS: 45,
+      distanceM: null,
+    };
+    mockRepo.getSession.mockResolvedValue(
+      noSets({
+        groups: [
+          { exercise: plank, sets: [plankSet] },
+          { exercise: squat, sets: [squatSet('s1', 5, 100)] },
+        ],
+      }),
+    );
+    await render(<WorkoutSession id="w1" />);
+    // The plank set is the latest, though the squat group is listed last.
+    const repeat = await screen.findByLabelText('Repeat last set: Plank, Time 0:45');
+    expect(screen.getByText('Repeat Time 0:45')).toBeTruthy();
+    expect(screen.queryByRole('timer')).toBeNull();
+
+    await fireEvent.press(repeat);
+    await waitFor(() =>
+      expect(mockRepo.addSet).toHaveBeenCalledWith('w1', 'ex-plank', {
+        reps: null,
+        weightKg: null,
+        durationS: 45,
+        distanceM: null,
+      }),
+    );
+    expect(await screen.findByRole('timer')).toBeTruthy();
+    expect(mockRepo.getSession).toHaveBeenCalledTimes(2);
+  });
+
+  it('is a secondary button, so the log button stays the one primary action', async () => {
+    mockRepo.getSession.mockResolvedValue(withSquats());
+    await render(<WorkoutSession id="w1" />);
+    const repeat = await screen.findByLabelText('Repeat last set: Squat, 5 reps at 100 kg');
+    expect(repeat).toHaveStyle({ backgroundColor: 'transparent' });
+    expect(screen.getByLabelText('Add set')).not.toHaveStyle({ backgroundColor: 'transparent' });
+  });
+
+  it('never overwrites what the player typed when a reload brings a newer last set', async () => {
+    mockRepo.getSession.mockResolvedValueOnce(withSquats());
+    await render(<WorkoutSession id="w1" />);
+    expect(await screen.findByText('Last set: 5 reps at 100 kg')).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText('Reps'), '8');
+
+    // Repeat logs another set and reloads; the newest set is now 7 reps (logged elsewhere meanwhile).
+    mockRepo.getSession.mockResolvedValue(
+      noSets({
+        groups: [
+          {
+            exercise: squat,
+            sets: [
+              squatSet('s1', 5, 100),
+              squatSet('s2', 5, 100),
+              { ...squatSet('s3', 7, 100), loggedAt: '2026-05-01T10:09:00.000Z' },
+            ],
+          },
+        ],
+      }),
+    );
+    await fireEvent.press(screen.getByLabelText('Repeat last set: Squat, 5 reps at 100 kg'));
+    expect(await screen.findByText('Last set: 7 reps at 100 kg')).toBeTruthy();
+    expect(screen.getByLabelText('Reps').props.value).toBe('8');
+    expect(screen.getByLabelText('Weight (kg)').props.value).toBe('100');
+  });
+
+  it('logs one set for a hurried double tap', async () => {
+    mockRepo.getSession.mockResolvedValue(withSquats());
+    let finish!: () => void;
+    mockRepo.addSet.mockReturnValue(new Promise((r) => (finish = () => r('x'))));
+    await render(<WorkoutSession id="w1" />);
+    const label = 'Repeat last set: Squat, 5 reps at 100 kg';
+    const first = fireEvent.press(await screen.findByLabelText(label));
+    await waitFor(() => expect(mockRepo.addSet).toHaveBeenCalledTimes(1));
+    await fireEvent.press(screen.getByLabelText(label));
+    expect(screen.getByLabelText(label)).toBeDisabled();
+    finish();
+    await first;
+    expect(mockRepo.addSet).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows an inline error and no rest when repeating fails', async () => {
+    mockRepo.getSession.mockResolvedValue(withSquats());
+    mockRepo.addSet.mockRejectedValue(new Error('disk full'));
+    await render(<WorkoutSession id="w1" />);
+    await fireEvent.press(await screen.findByLabelText('Repeat last set: Squat, 5 reps at 100 kg'));
+    expect(await screen.findByText('Could not save that. Please try again.')).toBeTruthy();
+    expect(screen.queryByRole('timer')).toBeNull();
   });
 });

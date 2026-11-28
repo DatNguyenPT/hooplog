@@ -143,6 +143,44 @@ export function setToInput(type: MeasurementType, set: SetValues): SetInput {
   return input;
 }
 
+// ---- Faster logging (prefill and repeat) ----
+
+/** The set logged last: the latest `loggedAt` (ISO-8601 UTC sorts as text); on a tie, the one listed later. */
+export function mostRecentSet<T extends Pick<WorkoutSet, 'loggedAt'>>(
+  sets: readonly T[],
+): T | null {
+  let latest: T | null = null;
+  for (const s of sets) if (latest === null || s.loggedAt >= latest.loggedAt) latest = s;
+  return latest;
+}
+
+export type Prefill = { values: SetValues; inThisSession: boolean };
+
+/**
+ * What the set form starts from for an exercise: its latest set in this workout, otherwise the
+ * latest one from an earlier workout (`earlier`, looked up in the history), otherwise nothing.
+ */
+export function prefillFor(
+  exerciseId: string,
+  sessionSets: readonly WorkoutSet[],
+  earlier: (WorkoutSet & { inThisSession: boolean }) | null,
+): Prefill | null {
+  const here = mostRecentSet(sessionSets.filter((s) => s.exerciseId === exerciseId));
+  if (here) return { values: setValuesOf(here), inThisSession: true };
+  if (earlier && earlier.exerciseId === exerciseId) {
+    return { values: setValuesOf(earlier), inThisSession: earlier.inThisSession };
+  }
+  return null;
+}
+
+/** Only the measured values of a set, as a new set would be logged with them. */
+export const setValuesOf = (s: SetValues): SetValues => ({
+  reps: s.reps,
+  weightKg: s.weightKg,
+  durationS: s.durationS,
+  distanceM: s.distanceM,
+});
+
 // ---- Chart geometry (pure; the UI only draws) ----
 
 /** The one number that sizes a set's bar, per measurement type. */

@@ -9,6 +9,7 @@ import { runMigrations } from '@/shared/db/migrate';
 import { migrations } from '@/shared/db/migrations';
 import { parseBackup } from '../domain/backup';
 import { BackupError } from '../domain/backupError';
+import type { BackupFile } from '../domain/backupSchema';
 import { createBackupRepository } from './backupRepository';
 
 // Hoisted above the imports by babel-jest.
@@ -69,6 +70,7 @@ const NO_VALUES = { reps: null, weightKg: null, durationS: null, distanceM: null
 /** A phone that has been used: every kind of row, plus rows that were deleted along the way. */
 async function seed({ profiles, shooting, workouts, exercises, plans }: Phone) {
   await profiles.completeOnboarding('Dat');
+  await profiles.saveRestSeconds(90);
   const slam = await exercises.createCustom({ name: 'Slam', measurementType: 'reps' });
   const old = await exercises.createCustom({ name: 'Old drill', measurementType: 'reps' });
 
@@ -151,6 +153,7 @@ describe('what a backup holds', () => {
     const file = parseBackup(text);
     expect(file.exported_at).toBe('2026-11-01T08:00:00.000Z');
     expect(file.data.profile?.display_name).toBe('Dat');
+    expect(file.data.profile?.rest_seconds).toBe(90);
     expect(file.data.shot).toHaveLength(4);
     expect(file.data.plan_item).toHaveLength(2);
     expect(summary).toEqual(await phone.backup.summarize());
@@ -195,6 +198,13 @@ describe('what a backup holds', () => {
   });
 });
 
+/** The file's profile row as formats 1 and 2 wrote it, before the rest length was saved. */
+function withoutRest(file: BackupFile) {
+  if (!file.data.profile) return null;
+  const { rest_seconds: _rest, ...row } = file.data.profile;
+  return row;
+}
+
 describe('restoring a backup', () => {
   async function backedUp() {
     const source = await setup();
@@ -211,7 +221,7 @@ describe('restoring a backup', () => {
 
   it('carries each shot’s zone out and back in', async () => {
     const file = await backedUp();
-    expect(file.format).toBe(2);
+    expect(file.format).toBe(3);
     expect(file.data.shot.map((row) => row.zone).sort()).toEqual([null, null, 'paint', 'paint']);
     const target = await setup();
     await target.backup.restore(file);
@@ -235,7 +245,11 @@ describe('restoring a backup', () => {
     const formatOne = {
       ...file,
       format: 1,
-      data: { ...file.data, shot: file.data.shot.map(({ zone: _zone, ...row }) => row) },
+      data: {
+        ...file.data,
+        profile: withoutRest(file),
+        shot: file.data.shot.map(({ zone: _zone, ...row }) => row),
+      },
     };
     const target = await setup();
     await target.backup.restore(parseBackup(JSON.stringify(formatOne)));
@@ -243,6 +257,25 @@ describe('restoring a backup', () => {
     expect(
       target.sqlite.prepare('SELECT COUNT(*) AS n FROM shot WHERE zone IS NOT NULL').get(),
     ).toEqual({ n: 0 });
+  });
+
+  it('restores a format 2 file, from before the saved rest length, with no rest length', async () => {
+    const file = await backedUp();
+    const formatTwo = { ...file, format: 2, data: { ...file.data, profile: withoutRest(file) } };
+    const target = await setup();
+    await target.backup.restore(parseBackup(JSON.stringify(formatTwo)));
+    expect(await target.profiles.getProfile()).toEqual({
+      displayName: 'Dat',
+      onboardedAt: '2026-11-01T08:00:00.000Z',
+      restSeconds: null,
+    });
+    expect(count(target.sqlite, 'shot')).toBe(file.data.shot.length);
+  });
+
+  it('carries the saved rest length out and back in', async () => {
+    const target = await setup();
+    await target.backup.restore(await backedUp());
+    expect((await target.profiles.getProfile()).restSeconds).toBe(90);
   });
 
   it('is read by the app’s own screens', async () => {
@@ -334,7 +367,11 @@ describe('deleting everything', () => {
     await phone.backup.deleteAll();
     for (const table of EVERYTHING) expect(count(phone.sqlite, table)).toBe(0);
     expect(count(phone.sqlite, 'exercise')).toBe(20);
-    expect(await phone.profiles.getProfile()).toEqual({ displayName: null, onboardedAt: null });
+    expect(await phone.profiles.getProfile()).toEqual({
+      displayName: null,
+      onboardedAt: null,
+      restSeconds: null,
+    });
   });
 
   it('leaves a phone that works like a new one', async () => {

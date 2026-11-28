@@ -12,6 +12,7 @@ const mockProfile: jest.Mocked<ProfileRepository> = {
   getProfile: jest.fn(),
   saveDisplayName: jest.fn(),
   completeOnboarding: jest.fn(),
+  saveRestSeconds: jest.fn(),
 };
 const mockPlans: jest.Mocked<PlanRepository> = {
   listPlans: jest.fn(),
@@ -35,6 +36,7 @@ const mockWorkouts: jest.Mocked<WorkoutRepository> = {
   endSession: jest.fn(),
   listSessions: jest.fn(),
   setsBetween: jest.fn(),
+  lastSetOf: jest.fn(),
 };
 const mockShooting: jest.Mocked<ShootingRepository> = {
   getActiveSessionId: jest.fn(),
@@ -84,7 +86,11 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 
 /** A player who has already been through the welcome screen. */
-const returning: Profile = { displayName: null, onboardedAt: '2026-01-01T08:00:00.000Z' };
+const returning: Profile = {
+  displayName: null,
+  onboardedAt: '2026-01-01T08:00:00.000Z',
+  restSeconds: null,
+};
 
 beforeEach(() => {
   // RNTL waits run outside act(); React logs a harmless notice for our promise-driven state updates,
@@ -126,7 +132,11 @@ describe('Home and the player profile', () => {
   });
 
   it('sends a first-time player to the welcome screen instead of showing Home', async () => {
-    mockProfile.getProfile.mockResolvedValue({ displayName: null, onboardedAt: null });
+    mockProfile.getProfile.mockResolvedValue({
+      displayName: null,
+      onboardedAt: null,
+      restSeconds: null,
+    });
     await render(<Home />);
     await waitFor(() => expect(mockRedirect).toHaveBeenCalledWith('/welcome'));
     expect(screen.queryByLabelText('Start shooting session')).toBeNull();
