@@ -1,10 +1,12 @@
-import { Alert } from 'react-native';
+import { AccessibilityInfo, Alert } from 'react-native';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import type { ExerciseRepository } from '@/features/workouts/data/exerciseRepository';
 import type { WorkoutDetail, WorkoutRepository } from '@/features/workouts/data/workoutRepository';
 import type { Exercise } from '@/features/workouts/domain/exercise';
+import { vibrateBriefly } from '@/shared/device/vibration';
 import '@/shared/i18n';
+import { setRestLength } from './restLength';
 import { WorkoutSession } from './WorkoutSession';
 
 const mockRepo: jest.Mocked<WorkoutRepository> = {
@@ -44,6 +46,8 @@ jest.mock('expo-router', () => {
     useFocusEffect: (effect: () => void) => useEffect(effect, [effect]),
   };
 });
+
+jest.mock('@/shared/device/vibration', () => ({ vibrateBriefly: jest.fn() }));
 
 jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: jest.requireActual('react-native').View,
@@ -338,5 +342,108 @@ describe('WorkoutSession screen', () => {
     expect(screen.queryByLabelText('Delete set 1 of Squat')).toBeNull();
     expect(screen.queryByLabelText(/^Edit set/)).toBeNull();
     expect(screen.getByLabelText('Squat, set 1, 5 reps at 100 kg')).toBeTruthy();
+  });
+});
+
+describe('WorkoutSession rest timer', () => {
+  beforeEach(() => {
+    jest.useFakeTimers({ now: new Date('2026-05-01T10:10:00.000Z') });
+    setRestLength(60);
+    jest.spyOn(AccessibilityInfo, 'announceForAccessibility').mockImplementation(() => {});
+  });
+  afterEach(() => jest.useRealTimers());
+
+  const openPlank = async () => {
+    mockRepo.getSession.mockResolvedValue(noSets());
+    mockExercises.get.mockResolvedValue(plank);
+    await render(<WorkoutSession id="w1" pickedExerciseId="ex-plank" />);
+    await screen.findByLabelText('Duration (seconds)');
+  };
+  const logPlank = async (seconds: string) => {
+    await fireEvent.changeText(screen.getByLabelText('Duration (seconds)'), seconds);
+    await fireEvent.press(screen.getByLabelText('Add set'));
+    await waitFor(() => expect(mockRepo.addSet).toHaveBeenCalled());
+  };
+  const advance = async (ms: number) => {
+    await act(async () => {
+      jest.advanceTimersByTime(ms);
+    });
+  };
+
+  it('starts after a set is logged, counts down and buzzes at zero', async () => {
+    await openPlank();
+    expect(screen.queryByRole('timer')).toBeNull();
+
+    await logPlank('45');
+    expect(await screen.findByLabelText('Rest, 60 seconds left')).toBeTruthy();
+    await advance(15_000);
+    expect(screen.getByRole('timer')).toHaveTextContent('00:45');
+    await advance(45_000);
+    expect(screen.getByText('Rest done')).toBeTruthy();
+    expect(vibrateBriefly).toHaveBeenCalledTimes(1);
+    expect(AccessibilityInfo.announceForAccessibility).toHaveBeenCalledTimes(1);
+
+    await fireEvent.press(screen.getByLabelText('Close'));
+    expect(screen.queryByText('Rest done')).toBeNull();
+    expect(screen.queryByRole('timer')).toBeNull();
+  });
+
+  it('restarts when another set is logged, with the length chosen last', async () => {
+    await openPlank();
+    await logPlank('45');
+    await fireEvent.press(await screen.findByLabelText('Rest for 90 seconds'));
+    await advance(40_000);
+    expect(screen.getByRole('timer')).toHaveTextContent('00:50');
+
+    mockRepo.addSet.mockClear();
+    await logPlank('50');
+    await waitFor(() => expect(screen.getByRole('timer')).toHaveTextContent('01:30'));
+  });
+
+  it('can be skipped', async () => {
+    await openPlank();
+    await logPlank('45');
+    await fireEvent.press(await screen.findByLabelText('Skip rest'));
+    expect(screen.queryByRole('timer')).toBeNull();
+    await advance(120_000);
+    expect(vibrateBriefly).not.toHaveBeenCalled();
+  });
+
+  it('does not start when saving the set fails', async () => {
+    mockRepo.addSet.mockRejectedValue(new Error('disk full'));
+    await openPlank();
+    await logPlank('45');
+    expect(await screen.findByText('Could not save that. Please try again.')).toBeTruthy();
+    expect(screen.queryByRole('timer')).toBeNull();
+  });
+
+  it('stops, without buzzing, when the workout is ended during the rest', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await openPlank();
+    await logPlank('45');
+    expect(await screen.findByRole('timer')).toBeTruthy();
+
+    mockRepo.getSession.mockResolvedValue(withSquats({ endedAt: '2026-05-01T10:10:05.000Z' }));
+    await fireEvent.press(screen.getByLabelText('End workout'));
+    const buttons = alert.mock.calls[0][2] ?? [];
+    await act(async () => {
+      buttons.find((b) => b.style === 'destructive')?.onPress?.();
+    });
+    await waitFor(() => expect(mockRepo.endSession).toHaveBeenCalledWith('w1'));
+    await screen.findByText('Workout summary');
+    expect(screen.queryByRole('timer')).toBeNull();
+
+    await advance(120_000);
+    expect(vibrateBriefly).not.toHaveBeenCalled();
+    expect(AccessibilityInfo.announceForAccessibility).not.toHaveBeenCalled();
+    alert.mockRestore();
+  });
+
+  it('is not shown on a finished workout', async () => {
+    mockRepo.getSession.mockResolvedValue(withSquats({ endedAt: '2026-05-01T10:45:30.000Z' }));
+    await render(<WorkoutSession id="w1" />);
+    await screen.findByText('Workout summary');
+    expect(screen.queryByRole('timer')).toBeNull();
+    expect(screen.queryByLabelText('Skip rest')).toBeNull();
   });
 });

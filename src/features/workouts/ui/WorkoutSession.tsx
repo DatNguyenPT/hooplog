@@ -15,6 +15,7 @@ import { useWorkoutRepository, type ExerciseGroup } from '../data/workoutReposit
 import type { Exercise } from '../domain/exercise';
 import { setBars, setCountBars, summarizeWorkout, type SetValues } from '../domain/workout';
 import { useWorkoutLabels } from './labels';
+import { RestTimer } from './RestTimer';
 import { SetForm } from './SetForm';
 import { SetBar, WorkoutOverview } from './WorkoutCharts';
 
@@ -49,6 +50,8 @@ export function WorkoutSession({ id, pickedExerciseId }: Props) {
   );
   const editingSetId = editing && editing.forPick === pickedExerciseId ? editing.setId : null;
   const [actionFailed, setActionFailed] = useState(false);
+  // The rest after the last logged set; `run` counts rests so logging again starts a fresh timer.
+  const [rest, setRest] = useState<{ run: number; startedAt: number } | null>(null);
 
   const run = async (action: () => Promise<void>) => {
     setActionFailed(false);
@@ -189,6 +192,10 @@ export function WorkoutSession({ id, pickedExerciseId }: Props) {
 
         {actionFailed ? <InlineError message={t('workout.actionError')} /> : null}
 
+        {active && rest ? (
+          <RestTimer key={rest.run} startedAt={rest.startedAt} onDismiss={() => setRest(null)} />
+        ) : null}
+
         {active && selected && !editingActive ? (
           <View style={[styles.logCard, { backgroundColor: theme.surface }]}>
             <Text accessibilityRole="header" style={[styles.logTitle, { color: theme.text }]}>
@@ -199,6 +206,7 @@ export function WorkoutSession({ id, pickedExerciseId }: Props) {
               exercise={selected}
               onSubmit={async (values) => {
                 await repo.addSet(session.id, selected.id, values);
+                setRest((prev) => ({ run: (prev?.run ?? 0) + 1, startedAt: Date.now() }));
                 reload();
               }}
             />
