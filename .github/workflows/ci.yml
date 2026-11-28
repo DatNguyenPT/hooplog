@@ -18,5 +18,13 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
+      # The runner is on UTC, where the daylight-saving and local-midnight cases of the date code
+      # cannot fail. Run them again in zones with DST and with 30- and 45-minute offsets.
+      - name: Date tests in other time zones
+        run: |
+          for tz in America/New_York Europe/Berlin Asia/Kathmandu Pacific/Chatham; do
+            echo "TZ=$tz"
+            TZ=$tz npx jest src/features/analytics src/features/training-plans || exit 1
+          done
       - run: npm run format:check
       - run: node tools/harness-lint.mjs

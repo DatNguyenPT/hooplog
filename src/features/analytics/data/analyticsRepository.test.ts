@@ -5,6 +5,8 @@ import type { ShotZone } from '@/features/shooting/domain/zones';
 import { personalBests } from '@/features/workouts/domain/workout';
 import { runMigrations } from '@/shared/db/migrate';
 import { migrations } from '@/shared/db/migrations';
+import { dayKey } from '@/features/training-plans/domain/plan';
+import { computeStreaks } from '../domain/streak';
 import { createAnalyticsRepository } from './analyticsRepository';
 
 // Hoisted above the imports by babel-jest.
@@ -415,5 +417,29 @@ describe('analytics repository: activityTimesSince', () => {
     const { repo, shootingSession } = await setup();
     shootingSession(FROM, ['made']);
     expect(await repo.activityTimesSince(FROM)).toEqual([FROM]);
+  });
+
+  it('never moves a time across local midnight, so the streak sees the local days', async () => {
+    // The rounding is in UTC and the day is worked out in the phone's zone. That holds because every
+    // zone is a whole number of quarter hours from UTC (Nepal +5:45, Chatham +12:45, India +5:30);
+    // CI runs this file under such zones too (see .github/workflows/ci.yml).
+    const { repo, shootingSession, workoutSession } = await setup();
+    const local = (day: number, hour: number, minute: number, second: number, ms = 0) =>
+      new Date(2026, 0, day, hour, minute, second, ms).toISOString();
+    shootingSession(local(5, 23, 59, 59, 999), ['made']); // the last instant of Monday
+    shootingSession(local(6, 0, 0, 0), ['missed']); // the first instant of Tuesday
+    workoutSession(local(6, 0, 14, 59), [{ exerciseId: PUSH_UP, reps: 10 }]);
+    shootingSession(local(7, 23, 50, 0), ['made']); // late Wednesday
+    const times = await repo.activityTimesSince(T(1, 0));
+    expect(times.map((iso) => dayKey(new Date(iso)))).toEqual([
+      '2026-01-05',
+      '2026-01-06',
+      '2026-01-07',
+    ]);
+    expect(computeStreaks(times, new Date(2026, 0, 7, 23, 59))).toMatchObject({
+      status: 'activeToday',
+      currentStreak: 3,
+      bestStreak: 3,
+    });
   });
 });
