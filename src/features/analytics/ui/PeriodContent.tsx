@@ -28,6 +28,7 @@ import {
   type PeriodInputs,
   type SessionResults,
 } from '../domain/progress';
+import { computeStreaks } from '../domain/streak';
 import { PeriodBars } from './PeriodBars';
 import { PeriodSummary } from './PeriodSummary';
 import { PersonalBests } from './PersonalBests';
@@ -56,6 +57,8 @@ type Props = {
   /** All-time data for the personal bests. */
   sessions: SessionResults[];
   lifts: LiftBest[];
+  /** When the player trained in the streak window, for the training streak. */
+  activityTimes: string[];
 };
 
 /**
@@ -70,10 +73,12 @@ export function PeriodContent({
   zonedShots,
   sessions,
   lifts: liftBests,
+  activityTimes,
 }: Props) {
   const { t } = useTranslation();
   const theme = useTheme();
   const labels = useWorkoutLabels();
+  const streak = useMemo(() => computeStreaks(activityTimes, now), [activityTimes, now]);
 
   const buckets = useMemo(() => buildBucketStats(inputs, layout), [inputs, layout]);
   const totals = useMemo(() => sumStats(buckets), [buckets]);
@@ -100,7 +105,7 @@ export function PeriodContent({
           ) : null}
         </>
       )}
-      <PersonalBests shooting={shooting} lifts={lifts} />
+      <PersonalBests shooting={shooting} lifts={lifts} streak={streak} />
     </ScrollView>
   );
 }

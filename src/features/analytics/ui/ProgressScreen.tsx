@@ -8,6 +8,7 @@ import { useTheme } from '@/shared/ui/theme';
 import { useLoad } from '@/shared/ui/useLoad';
 import { useAnalyticsRepository } from '../data/analyticsRepository';
 import { periodKey, periodLayout, type Period } from '../domain/period';
+import { streakWindowStart } from '../domain/streak';
 import { PeriodContent } from './PeriodContent';
 import { PeriodPicker } from './PeriodPicker';
 
@@ -30,11 +31,12 @@ export function ProgressScreen() {
 
   // Personal bests are all-time, so they load once; the logs load again for each period.
   const loadBests = useCallback(async () => {
-    const [sessions, lifts] = await Promise.all([
+    const [sessions, lifts, activityTimes] = await Promise.all([
       analytics.sessionResults(),
       analytics.liftBests(),
+      analytics.activityTimesSince(streakWindowStart(new Date()).toISOString()),
     ]);
-    return { sessions, lifts };
+    return { sessions, lifts, activityTimes };
   }, [analytics]);
   const loadPeriod = useCallback(async () => {
     const [inputs, zonedShots] = await Promise.all([
@@ -77,6 +79,7 @@ export function ProgressScreen() {
         zonedShots={logsState.data.zonedShots}
         sessions={bestsState.data.sessions}
         lifts={bestsState.data.lifts}
+        activityTimes={bestsState.data.activityTimes}
       />
     );
   }

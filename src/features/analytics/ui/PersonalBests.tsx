@@ -5,12 +5,16 @@ import { formatDate, formatPercent } from '@/shared/i18n/format';
 import { useTheme } from '@/shared/ui/theme';
 import { formatWeight } from '@/shared/units';
 import { MIN_ATTEMPTS_FOR_BEST, type LiftRecord, type ShootingBests } from '../domain/progress';
+import type { StreakSummary } from '../domain/streak';
 import { StatRow } from './StatRow';
 
-type Props = { shooting: ShootingBests; lifts: readonly LiftRecord[] };
+type Props = { shooting: ShootingBests; lifts: readonly LiftRecord[]; streak: StreakSummary };
 
-/** All-time bests: the shooting session with the best FG%, the longest make streak and each lift's record. */
-export function PersonalBests({ shooting, lifts }: Props) {
+/**
+ * All-time bests: the training streak (current and best, once anything is logged), the shooting
+ * session with the best FG%, the longest make streak and each lift's record.
+ */
+export function PersonalBests({ shooting, lifts, streak }: Props) {
   const { t } = useTranslation();
   const theme = useTheme();
   const best = shooting.bestSession;
@@ -19,6 +23,13 @@ export function PersonalBests({ shooting, lifts }: Props) {
       <Text accessibilityRole="header" style={[styles.title, { color: theme.textMuted }]}>
         {t('progress.bestsTitle')}
       </Text>
+      {streak.status !== 'none' ? (
+        <StatRow
+          name={t('progress.trainingStreak')}
+          value={t('progress.trainingStreakValue', { count: streak.currentStreak })}
+          detail={t('progress.trainingStreakDetail', { count: streak.bestStreak })}
+        />
+      ) : null}
       <StatRow
         name={t('progress.bestSession')}
         value={best ? formatPercent(best.fgPercentage) : t('progress.noValue')}

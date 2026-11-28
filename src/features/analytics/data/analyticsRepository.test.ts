@@ -96,16 +96,21 @@ async function setup() {
     return id;
   };
 
-  const workoutSession = (startedAt: string, sets: SeedSet[], options: { open?: boolean } = {}) => {
+  const workoutSession = (
+    startedAt: string,
+    sets: SeedSet[],
+    options: { open?: boolean; deleted?: boolean } = {},
+  ) => {
     const id = next();
     run(
-      `INSERT INTO workout_session (id, started_at, ended_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?)`,
+      `INSERT INTO workout_session (id, started_at, ended_at, created_at, updated_at, deleted_at)
+       VALUES (?, ?, ?, ?, ?, ?)`,
       id,
       startedAt,
       options.open ? null : startedAt,
       startedAt,
       startedAt,
+      options.deleted ? startedAt : null,
     );
     sets.forEach((set, i) => {
       const loggedAt = new Date(Date.parse(startedAt) + i * 1000).toISOString();
@@ -364,5 +369,51 @@ describe('analytics repository: liftBests', () => {
         maxReps: 4,
       },
     ]);
+  });
+});
+
+describe('analytics repository: activityTimesSince', () => {
+  /** A UTC instant in January 2026 with minutes, for the quarter-hour rounding. */
+  const M = (day: number, hour: number, minute: number, second = 0) =>
+    new Date(Date.UTC(2026, 0, day, hour, minute, second)).toISOString();
+
+  it('is empty for a new database', async () => {
+    const { repo } = await setup();
+    expect(await repo.activityTimesSince(FROM)).toEqual([]);
+  });
+
+  it('returns resolved shots and logged sets of live sessions, from the start on', async () => {
+    const { repo, shootingSession, workoutSession } = await setup();
+    shootingSession(T(3), ['made']); // before the window
+    shootingSession(T(6), ['missed']);
+    shootingSession(T(7), ['uncertain']); // not resolved
+    shootingSession(T(8), [{ result: 'made', deleted: true }]); // undone
+    shootingSession(T(9), ['made'], { deleted: true }); // session deleted
+    workoutSession(T(6, 18), [{ exerciseId: PLANK, durationS: 60 }]); // any kind of set counts
+    workoutSession(T(10), [{ exerciseId: SQUAT, reps: 5, weightKg: 100, deleted: true }]);
+    workoutSession(T(11), [{ exerciseId: PUSH_UP, reps: 10 }], { deleted: true });
+    workoutSession(T(4), [{ exerciseId: PUSH_UP, reps: 10 }]); // before the window
+    expect(await repo.activityTimesSince(FROM)).toEqual([T(6), T(6, 18)]);
+  });
+
+  it('rounds down to the quarter hour, without duplicates, oldest first', async () => {
+    const { repo, shootingSession, workoutSession } = await setup();
+    // Shots one second apart: 10:14:58, 10:14:59, 10:15:00, 10:15:01.
+    shootingSession(M(6, 10, 14, 58), ['made', 'missed', 'made', 'made']);
+    workoutSession(M(6, 10, 29, 59), [{ exerciseId: PUSH_UP, reps: 10 }]); // same quarter as 10:15
+    workoutSession(M(6, 23, 59, 59), [{ exerciseId: PUSH_UP, reps: 10 }]);
+    shootingSession(M(6, 9, 45), ['made']);
+    expect(await repo.activityTimesSince(FROM)).toEqual([
+      M(6, 9, 45),
+      M(6, 10, 0),
+      M(6, 10, 15),
+      M(6, 23, 45),
+    ]);
+  });
+
+  it('includes a time exactly at the start', async () => {
+    const { repo, shootingSession } = await setup();
+    shootingSession(FROM, ['made']);
+    expect(await repo.activityTimesSince(FROM)).toEqual([FROM]);
   });
 });
