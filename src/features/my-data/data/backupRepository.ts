@@ -47,7 +47,7 @@ const SHOOTING_SESSION: TableSpec = {
 const SHOT: TableSpec = {
   table: 'shot',
   columns: [
-    ...['id', 'session_id', 'taken_at', 'result', 'source', 'confidence', 'corrected'],
+    ...['id', 'session_id', 'taken_at', 'result', 'source', 'confidence', 'corrected', 'zone'],
     ...STAMPS,
   ],
   where: `${LIVE} AND session_id IN (SELECT id FROM shooting_session WHERE ${LIVE})`,

@@ -1,6 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 
 import type { ShotResult } from '@/features/shooting/domain/stats';
+import type { ShotZone } from '@/features/shooting/domain/zones';
 import { personalBests } from '@/features/workouts/domain/workout';
 import { runMigrations } from '@/shared/db/migrate';
 import { migrations } from '@/shared/db/migrations';
@@ -61,7 +62,7 @@ async function setup() {
   /** Closed unless `open`; `deleted` shots are soft-deleted. Shots are taken one second apart. */
   const shootingSession = (
     startedAt: string,
-    shots: (ShotResult | { result: ShotResult; deleted: true })[],
+    shots: (ShotResult | { result: ShotResult; deleted?: true; zone?: ShotZone })[],
     options: { open?: boolean; deleted?: boolean } = {},
   ) => {
     const id = next();
@@ -76,16 +77,17 @@ async function setup() {
       options.deleted ? startedAt : null,
     );
     shots.forEach((shot, i) => {
-      const { result, deleted } =
-        typeof shot === 'string' ? { result: shot, deleted: false } : shot;
+      const { result, deleted, zone } =
+        typeof shot === 'string' ? { result: shot, deleted: false, zone: undefined } : shot;
       const takenAt = new Date(Date.parse(startedAt) + i * 1000).toISOString();
       run(
-        `INSERT INTO shot (id, session_id, taken_at, result, created_at, updated_at, deleted_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO shot (id, session_id, taken_at, result, zone, created_at, updated_at, deleted_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         next(),
         id,
         takenAt,
         result,
+        zone ?? null,
         takenAt,
         takenAt,
         deleted ? takenAt : null,
@@ -238,6 +240,31 @@ describe('analytics repository: inputsBetween', () => {
     expect(today.shots).toHaveLength(2);
     expect([...today.sessionStarts].sort()).toEqual([T(6, 9), T(6, 18)]);
     expect(today.sets).toEqual([{ loggedAt: T(6, 18, 0), reps: 5, weightKg: 100 }]);
+  });
+});
+
+describe('analytics repository: zonedShotsBetween', () => {
+  it('returns resolved, live shots of the window with their zones, in the order taken', async () => {
+    const { repo, shootingSession } = await setup();
+    shootingSession(T(3), [{ result: 'made', zone: 'paint' }]); // before the window
+    shootingSession(T(6), [
+      { result: 'made', zone: 'paint' },
+      'missed',
+      { result: 'uncertain', zone: 'paint' },
+      { result: 'made', zone: 'top_three', deleted: true },
+      { result: 'missed', zone: 'corner_three' },
+    ]);
+    shootingSession(T(12), [{ result: 'made', zone: 'paint' }]); // at the end, so out
+    expect(await repo.zonedShotsBetween(FROM, TO)).toEqual([
+      { result: 'made', zone: 'paint' },
+      { result: 'missed', zone: null },
+      { result: 'missed', zone: 'corner_three' },
+    ]);
+  });
+
+  it('is empty for a new database', async () => {
+    const { repo } = await setup();
+    expect(await repo.zonedShotsBetween(FROM, TO)).toEqual([]);
   });
 });
 

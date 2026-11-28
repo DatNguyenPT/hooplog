@@ -54,7 +54,20 @@
     "summaryLabel": "FG% {{fg}}, Made {{made}}, Missed {{missed}}",
     "statLabel": "{{label}} {{value}}",
     "actionError": "Could not save that. Please try again.",
-    "notFound": "This session no longer exists."
+    "notFound": "This session no longer exists.",
+    "zonePickerLabel": "Shot zone for the next shots",
+    "zoneBreakdownTitle": "By zone",
+    "zoneMade": "{{made}} / {{attempts}}",
+    "zoneRowLabel": "{{zone}}: {{fg}}, {{made}} of {{attempts}} made"
+  },
+  "zones": {
+    "none": "No zone",
+    "paint": "Paint",
+    "free_throw": "Free throw",
+    "mid_range": "Mid-range",
+    "corner_three": "Corner 3",
+    "wing_three": "Wing 3",
+    "top_three": "Top 3"
   },
   "workout": {
     "title": "Workout",
@@ -238,6 +251,7 @@
     "fgSummary_one": "{{made}} of {{count}} shot",
     "fgSummary_other": "{{made}} of {{count}} shots",
     "fgSummaryNone": "No shots",
+    "zonesTitle": "By zone",
     "sessionsLabel": "Sessions",
     "volumeLabel": "Weight lifted",
     "weekOf": "Week of {{date}}",

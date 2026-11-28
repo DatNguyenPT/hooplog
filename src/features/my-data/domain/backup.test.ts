@@ -49,6 +49,7 @@ function validData(): BackupData {
         source: 'manual',
         confidence: null,
         corrected: 0,
+        zone: 'paint',
         ...stamps,
       },
       {
@@ -59,6 +60,7 @@ function validData(): BackupData {
         source: 'ai',
         confidence: 0.82,
         corrected: 1,
+        zone: null,
         ...stamps,
       },
     ],
@@ -115,7 +117,16 @@ function validData(): BackupData {
 }
 
 const text = (data: unknown = validData(), header: object = {}) =>
-  JSON.stringify({ app: 'hooplog', format: 1, exported_at: T, data, ...header });
+  JSON.stringify({ app: 'hooplog', format: 2, exported_at: T, data, ...header });
+
+/** The same rows as a format 1 file wrote them: shots had no zone column yet. */
+function formatOneData() {
+  const data = validData();
+  return {
+    ...data,
+    shot: data.shot.map(({ zone: _zone, ...row }) => row),
+  };
+}
 
 function errorKey(run: () => unknown) {
   try {
@@ -129,7 +140,32 @@ function errorKey(run: () => unknown) {
 describe('reading a backup', () => {
   it('reads what serializeBackup wrote, row for row', () => {
     const file = parseBackup(serializeBackup(validData(), T).text);
-    expect(file).toEqual({ app: 'hooplog', format: 1, exported_at: T, data: validData() });
+    expect(file).toEqual({ app: 'hooplog', format: 2, exported_at: T, data: validData() });
+  });
+
+  it('writes format 2, with a zone on every shot', () => {
+    const json = JSON.parse(serializeBackup(validData(), T).text);
+    expect(json.format).toBe(2);
+    expect(json.data.shot.map((row: { zone: unknown }) => row.zone)).toEqual(['paint', null]);
+  });
+
+  it('reads a format 1 file, from before zones, as shots with no zone', () => {
+    const file = parseBackup(text(formatOneData(), { format: 1 }));
+    expect(file.format).toBe(2);
+    expect(file.data.shot.map((row) => row.zone)).toEqual([null, null]);
+    expect(file.data.shot[0]).toEqual({ ...validData().shot[0], zone: null });
+    expect(file.data.plan_item).toEqual(validData().plan_item);
+  });
+
+  it('refuses a format 1 file that has a zone, and a format 2 file without one', () => {
+    expect(errorKey(() => parseBackup(text(validData(), { format: 1 })))).toBe('damaged');
+    expect(errorKey(() => parseBackup(text(formatOneData())))).toBe('damaged');
+  });
+
+  it('checks a format 1 file as strictly as a current one', () => {
+    const data = formatOneData();
+    data.shot[0]!.session_id = ID(99);
+    expect(errorKey(() => parseBackup(text(data, { format: 1 })))).toBe('damaged');
   });
 
   it('accepts a backup of a phone with nothing saved but a missing profile', () => {
@@ -151,7 +187,7 @@ describe('reading a backup', () => {
   });
 
   it('tells a backup from a newer app version apart from a damaged one', () => {
-    expect(errorKey(() => parseBackup(text(validData(), { format: 2 })))).toBe('newerVersion');
+    expect(errorKey(() => parseBackup(text(validData(), { format: 3 })))).toBe('newerVersion');
     expect(errorKey(() => parseBackup(text(validData(), { format: 0 })))).toBe('damaged');
     expect(errorKey(() => parseBackup(text(validData(), { format: '1' })))).toBe('damaged');
   });
@@ -164,6 +200,8 @@ describe('reading a backup', () => {
     ['a date that does not exist', (d) => (d.shot[0]!.taken_at = '2026-02-30T08:00:00.000Z')],
     ['an unknown shot result', (d) => ((d.shot[0] as { result: string }).result = 'maybe')],
     ['a confidence above 1', (d) => (d.shot[0]!.confidence = 1.5)],
+    ['an unknown shot zone', (d) => ((d.shot[0] as { zone: string | null }).zone = 'baseline')],
+    ['a shot zone that is not text', (d) => ((d.shot[0] as { zone: unknown }).zone = 3)],
     ['a deleted shot', (d) => ((d.shot[0] as { deleted_at: string | null }).deleted_at = T)],
     ['a weekday of 8', (d) => (d.plan_item[0]!.weekday = 8)],
     ['a negative weight', (d) => (d.workout_set[0]!.weight_kg = -1)],

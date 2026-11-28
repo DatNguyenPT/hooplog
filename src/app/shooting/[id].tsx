@@ -6,6 +6,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useShootingRepository } from '@/features/shooting/data/shootingRepository';
 import { summarize, type ShotResult } from '@/features/shooting/domain/stats';
+import { summarizeByZone, type ShotZone } from '@/features/shooting/domain/zones';
+import { ZoneBreakdown } from '@/features/shooting/ui/ZoneBreakdown';
+import { ZonePicker } from '@/features/shooting/ui/ZonePicker';
 import { formatDateTime, formatPercent } from '@/shared/i18n/format';
 import { Button } from '@/shared/ui/Button';
 import { EmptyView, ErrorView, InlineError, LoadingView } from '@/shared/ui/StateViews';
@@ -22,6 +25,8 @@ export default function ShootingSession() {
   const { state, reload } = useLoad(load);
 
   const [actionFailed, setActionFailed] = useState(false);
+  // Players shoot in blocks from one spot, so the chosen zone stays for the next shots until changed.
+  const [zone, setZone] = useState<ShotZone | null>(null);
 
   const run = async (action: () => Promise<void>) => {
     setActionFailed(false);
@@ -50,6 +55,7 @@ export default function ShootingSession() {
 
   const session = state.status === 'ready' ? state.data : null;
   const summary = useMemo(() => summarize(session?.results ?? []), [session]);
+  const zones = useMemo(() => summarizeByZone(session?.shots ?? []), [session]);
 
   if (state.status === 'loading')
     return (
@@ -126,24 +132,27 @@ export default function ShootingSession() {
         </View>
       ) : null}
 
+      <ZoneBreakdown zones={zones} />
+
       {actionFailed ? <InlineError message={t('session.actionError')} /> : null}
 
       {active ? (
         <>
+          <ZonePicker zone={zone} onChange={setZone} />
           <View style={styles.actions}>
             <Button
               label={t('session.made')}
               variant="made"
               fontSize={28}
               style={styles.big}
-              onPress={() => run(() => repo.addShot(session.id, 'made'))}
+              onPress={() => run(() => repo.addShot(session.id, 'made', zone))}
             />
             <Button
               label={t('session.missed')}
               variant="missed"
               fontSize={28}
               style={styles.big}
-              onPress={() => run(() => repo.addShot(session.id, 'missed'))}
+              onPress={() => run(() => repo.addShot(session.id, 'missed', zone))}
             />
           </View>
           <View style={styles.footer}>

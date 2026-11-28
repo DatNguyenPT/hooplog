@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { MAX_DISPLAY_NAME_LENGTH } from '@/features/profile/domain/profile';
+import { SHOT_ZONES } from '@/features/shooting/domain/zones';
 import { MAX_PLAN_NAME_LENGTH } from '@/features/training-plans/domain/plan';
 import { MAX_EXERCISE_NAME_LENGTH } from '@/features/workouts/domain/exercise';
 
@@ -10,8 +11,11 @@ import { MAX_EXERCISE_NAME_LENGTH } from '@/features/workouts/domain/exercise';
  * its table's CHECK rules, so a file that passes can be restored without the database objecting.
  */
 export const BACKUP_APP = 'hooplog';
-/** Bump when the file's shape changes in a way an older app could not read. */
-export const BACKUP_FORMAT = 1;
+/**
+ * Bump when the file's shape changes in a way an older app could not read.
+ * 1: the first format. 2: every shot row carries `zone` (null = no zone); see docs/decisions/0014-shot-zones.md.
+ */
+export const BACKUP_FORMAT = 2;
 
 const ISO_UTC = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
@@ -39,7 +43,7 @@ const shootingSession = z.strictObject({
   ...stamps,
 });
 
-const shot = z.strictObject({
+const shotColumns = {
   id,
   session_id: id,
   taken_at: timestamp,
@@ -48,7 +52,12 @@ const shot = z.strictObject({
   confidence: z.number().min(0).max(1).nullable(),
   corrected: flag,
   ...stamps,
-});
+};
+
+/** A shot as format 1 wrote it, before shots had a zone. */
+const shotV1 = z.strictObject(shotColumns);
+
+const shot = z.strictObject({ ...shotColumns, zone: z.enum(SHOT_ZONES).nullable() });
 
 /** Custom exercises only: the built-in ones ship with the app. A deleted one stays, so old sets keep their name. */
 const exercise = z.strictObject({
@@ -119,21 +128,43 @@ const profile = z.strictObject({
   ...stamps,
 });
 
-export const backupSchema = z.strictObject({
-  app: z.literal(BACKUP_APP),
-  format: z.literal(BACKUP_FORMAT),
-  exported_at: timestamp,
-  data: z.strictObject({
+/** Every table of the file; only the shot rows differ between formats. */
+const tables = <Shot extends z.ZodType>(shotRow: Shot) =>
+  z.strictObject({
     profile: profile.nullable(),
     exercise: z.array(exercise),
     shooting_session: z.array(shootingSession),
-    shot: z.array(shot),
+    shot: z.array(shotRow),
     workout_session: z.array(workoutSession),
     workout_set: z.array(workoutSet),
     training_plan: z.array(trainingPlan),
     plan_item: z.array(planItem),
-  }),
+  });
+
+/** The current format: what the app writes. */
+export const backupSchema = z.strictObject({
+  app: z.literal(BACKUP_APP),
+  format: z.literal(BACKUP_FORMAT),
+  exported_at: timestamp,
+  data: tables(shot),
 });
 
 export type BackupFile = z.infer<typeof backupSchema>;
 export type BackupData = BackupFile['data'];
+
+/**
+ * A format 1 file, from before shot zones. It is read as the current format: its shots get
+ * `zone: null`, which is what the database gave every older shot (migration 6).
+ */
+export const backupSchemaV1 = z
+  .strictObject({
+    app: z.literal(BACKUP_APP),
+    format: z.literal(1),
+    exported_at: timestamp,
+    data: tables(shotV1),
+  })
+  .transform((file): BackupFile => ({
+    ...file,
+    format: BACKUP_FORMAT,
+    data: { ...file.data, shot: file.data.shot.map((row) => ({ ...row, zone: null })) },
+  }));

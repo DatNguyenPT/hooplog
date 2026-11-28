@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 
 import ShootingSession from '@/app/shooting/[id]';
 import type { ShootingRepository } from '@/features/shooting/data/shootingRepository';
+import type { ShotZone } from '@/features/shooting/domain/zones';
 import '@/shared/i18n';
 
 const mockRepo: jest.Mocked<ShootingRepository> = {
@@ -34,11 +35,16 @@ jest.mock('react-native-safe-area-context', () => ({
   SafeAreaView: jest.requireActual('react-native').View,
 }));
 
-const session = (results: ('made' | 'missed')[]) => ({
+const session = (
+  results: ('made' | 'missed')[],
+  zones: (ShotZone | null)[] = [],
+  endedAt: string | null = null,
+) => ({
   id: 's1',
   startedAt: '2026-05-01T10:00:00.000Z',
-  endedAt: null,
+  endedAt,
   results,
+  shots: results.map((result, i) => ({ result, zone: zones[i] ?? null })),
 });
 
 beforeEach(() => {
@@ -78,7 +84,7 @@ describe('ShootingSession screen', () => {
     mockRepo.getSession.mockResolvedValue(session(['missed']));
     await render(<ShootingSession />);
     fireEvent.press(await screen.findByLabelText('Made'));
-    await waitFor(() => expect(mockRepo.addShot).toHaveBeenCalledWith('s1', 'made'));
+    await waitFor(() => expect(mockRepo.addShot).toHaveBeenCalledWith('s1', 'made', null));
     fireEvent.press(screen.getByLabelText('Undo last shot'));
     await waitFor(() => expect(mockRepo.undoLastShot).toHaveBeenCalledWith('s1'));
   });
@@ -101,5 +107,75 @@ describe('ShootingSession screen', () => {
     buttons.find((b) => b.style === 'destructive')?.onPress?.();
     await waitFor(() => expect(mockRepo.endSession).toHaveBeenCalledWith('s1'));
     await waitFor(() => expect(mockDismissTo).toHaveBeenCalledWith('/'));
+  });
+});
+
+describe('ShootingSession shot zones', () => {
+  const zone = (name: string) => screen.getByRole('radio', { name });
+
+  it('starts on No zone, with only that chip selected', async () => {
+    mockRepo.getSession.mockResolvedValue(session([]));
+    await render(<ShootingSession />);
+    expect(await screen.findByLabelText('Shot zone for the next shots')).toBeTruthy();
+    expect(zone('No zone')).toBeSelected();
+    expect(zone('No zone')).toBeChecked();
+    for (const name of ['Paint', 'Free throw', 'Mid-range', 'Corner 3', 'Wing 3', 'Top 3'])
+      expect(zone(name)).not.toBeSelected();
+  });
+
+  it('keeps the chosen zone for the next shots until it is changed', async () => {
+    mockRepo.getSession.mockResolvedValue(session(['missed']));
+    await render(<ShootingSession />);
+    await screen.findByLabelText('Made');
+    await fireEvent.press(zone('Corner 3'));
+    expect(zone('Corner 3')).toBeSelected();
+    expect(zone('No zone')).not.toBeSelected();
+
+    await fireEvent.press(screen.getByLabelText('Made'));
+    await waitFor(() =>
+      expect(mockRepo.addShot).toHaveBeenLastCalledWith('s1', 'made', 'corner_three'),
+    );
+    await fireEvent.press(screen.getByLabelText('Missed'));
+    await waitFor(() =>
+      expect(mockRepo.addShot).toHaveBeenLastCalledWith('s1', 'missed', 'corner_three'),
+    );
+    // Undo removes the last shot and leaves the zone as chosen.
+    await fireEvent.press(screen.getByLabelText('Undo last shot'));
+    await waitFor(() => expect(mockRepo.undoLastShot).toHaveBeenCalledWith('s1'));
+    expect(zone('Corner 3')).toBeSelected();
+
+    await fireEvent.press(zone('No zone'));
+    await fireEvent.press(screen.getByLabelText('Made'));
+    await waitFor(() => expect(mockRepo.addShot).toHaveBeenLastCalledWith('s1', 'made', null));
+    expect(mockRepo.addShot).toHaveBeenCalledTimes(3);
+  });
+
+  it('shows no zone breakdown while no shot has a zone', async () => {
+    mockRepo.getSession.mockResolvedValue(session(['made', 'missed']));
+    await render(<ShootingSession />);
+    await screen.findByLabelText('Made');
+    expect(screen.queryByText('By zone')).toBeNull();
+  });
+
+  it('breaks the session down by zone once a shot has one', async () => {
+    mockRepo.getSession.mockResolvedValue(
+      session(['made', 'missed', 'made', 'missed'], ['paint', 'paint', 'top_three', null]),
+    );
+    await render(<ShootingSession />);
+    expect(await screen.findByText('By zone')).toBeTruthy();
+    expect(screen.getByLabelText('Paint: 50%, 1 of 2 made')).toBeTruthy();
+    expect(screen.getByLabelText('Top 3: 100%, 1 of 1 made')).toBeTruthy();
+    expect(screen.getByLabelText('No zone: 0%, 0 of 1 made')).toBeTruthy();
+  });
+
+  it('shows the breakdown in the summary of an ended session, without the zone chips', async () => {
+    mockRepo.getSession.mockResolvedValue(
+      session(['made'], ['wing_three'], '2026-05-01T10:30:00.000Z'),
+    );
+    await render(<ShootingSession />);
+    expect(await screen.findByText('Session summary')).toBeTruthy();
+    expect(screen.getByLabelText('Wing 3: 100%, 1 of 1 made')).toBeTruthy();
+    expect(screen.queryByLabelText('Shot zone for the next shots')).toBeNull();
+    expect(screen.queryByRole('radio')).toBeNull();
   });
 });

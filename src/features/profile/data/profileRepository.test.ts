@@ -188,6 +188,6 @@ describe('profile table', () => {
     const { sqlite } = await setup();
     const version = sqlite.prepare('PRAGMA user_version').get() as { user_version: number };
     expect(version.user_version).toBe(migrations.length);
-    expect(migrations.at(-1)?.version).toBe(5);
+    expect(migrations.find((m) => m.sql.includes('CREATE TABLE profile'))?.version).toBe(5);
   });
 });

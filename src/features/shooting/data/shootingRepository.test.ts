@@ -132,6 +132,54 @@ describe('shooting repository', () => {
   });
 });
 
+describe('shot zones', () => {
+  it('stores an optional zone with each shot and returns it in order', async () => {
+    const repo = await setup();
+    const id = await repo.startOrResumeSession();
+    await repo.addShot(id, 'made', 'paint');
+    await repo.addShot(id, 'missed');
+    await repo.addShot(id, 'made', null);
+    await repo.addShot(id, 'missed', 'corner_three');
+    const session = await repo.getSession(id);
+    expect(session?.results).toEqual(['made', 'missed', 'made', 'missed']);
+    expect(session?.shots).toEqual([
+      { result: 'made', zone: 'paint' },
+      { result: 'missed', zone: null },
+      { result: 'made', zone: null },
+      { result: 'missed', zone: 'corner_three' },
+    ]);
+    await repo.undoLastShot(id);
+    expect((await repo.getSession(id))?.shots).toHaveLength(3);
+  });
+
+  it('lets the database refuse a zone it does not know', async () => {
+    const repo = await setup();
+    const id = await repo.startOrResumeSession();
+    await expect(repo.addShot(id, 'made', 'baseline' as never)).rejects.toThrow(/CHECK/);
+  });
+});
+
+describe('migration v5 -> v6', () => {
+  it('keeps existing shots, with no zone', async () => {
+    const { sqlite, db, migrationDb } = openDb();
+    await runMigrations(
+      migrationDb,
+      migrations.filter((m) => m.version <= 5),
+    );
+    const repo = createShootingRepository(db as never);
+    const id = await repo.startOrResumeSession();
+    sqlite
+      .prepare(
+        'INSERT INTO shot (id, session_id, taken_at, result, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+      )
+      .run('old', id, '2026-01-01T10:00:00.000Z', 'made', 'x', 'x');
+
+    await runMigrations(migrationDb, migrations);
+
+    expect((await repo.getSession(id))?.shots).toEqual([{ result: 'made', zone: null }]);
+  });
+});
+
 describe('migration v1 -> v2', () => {
   it('closes sessions left open by M0 and then allows exactly one open session', async () => {
     const { sqlite, db, migrationDb } = openDb();
