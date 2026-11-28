@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 
 import { runMigrations } from '@/shared/db/migrate';
 import { migrations } from '@/shared/db/migrations';
+import { SHOT_ZONES } from '../domain/zones';
 import { createShootingRepository } from './shootingRepository';
 
 // Hoisted above the imports by babel-jest.
@@ -150,6 +151,14 @@ describe('shot zones', () => {
     ]);
     await repo.undoLastShot(id);
     expect((await repo.getSession(id))?.shots).toHaveLength(3);
+  });
+
+  it('lets the database store every zone the app offers', async () => {
+    // Guards the CHECK list in migration 6 against drifting from SHOT_ZONES.
+    const repo = await setup();
+    const id = await repo.startOrResumeSession();
+    for (const zone of SHOT_ZONES) await repo.addShot(id, 'made', zone);
+    expect((await repo.getSession(id))?.shots.map((s) => s.zone)).toEqual([...SHOT_ZONES]);
   });
 
   it('lets the database refuse a zone it does not know', async () => {

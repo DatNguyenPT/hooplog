@@ -1,10 +1,10 @@
 import { Alert } from 'react-native';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 
-import ShootingSession from '@/app/shooting/[id]';
 import type { ShootingRepository } from '@/features/shooting/data/shootingRepository';
 import type { ShotZone } from '@/features/shooting/domain/zones';
 import '@/shared/i18n';
+import { ShootingSession } from './ShootingSession';
 
 const mockRepo: jest.Mocked<ShootingRepository> = {
   getActiveSessionId: jest.fn(),
@@ -66,7 +66,7 @@ describe('ShootingSession screen', () => {
   it('shows a loading indicator, then the session stats', async () => {
     let resolve!: (value: ReturnType<typeof session>) => void;
     mockRepo.getSession.mockReturnValue(new Promise((r) => (resolve = r)));
-    await render(<ShootingSession />);
+    await render(<ShootingSession id="s1" />);
     expect(screen.getByLabelText('Loading…')).toBeTruthy();
     await act(async () => resolve(session(['made', 'missed', 'made'])));
     expect(await screen.findByText('67%')).toBeTruthy();
@@ -76,13 +76,13 @@ describe('ShootingSession screen', () => {
 
   it('shows the error state when loading fails', async () => {
     mockRepo.getSession.mockRejectedValue(new Error('boom'));
-    await render(<ShootingSession />);
+    await render(<ShootingSession id="s1" />);
     expect(await screen.findByText('Something went wrong.')).toBeTruthy();
   });
 
   it('records Made and Undo through the repository', async () => {
     mockRepo.getSession.mockResolvedValue(session(['missed']));
-    await render(<ShootingSession />);
+    await render(<ShootingSession id="s1" />);
     fireEvent.press(await screen.findByLabelText('Made'));
     await waitFor(() => expect(mockRepo.addShot).toHaveBeenCalledWith('s1', 'made', null));
     fireEvent.press(screen.getByLabelText('Undo last shot'));
@@ -92,7 +92,7 @@ describe('ShootingSession screen', () => {
   it('shows an inline error when saving a shot fails', async () => {
     mockRepo.getSession.mockResolvedValue(session([]));
     mockRepo.addShot.mockRejectedValue(new Error('disk full'));
-    await render(<ShootingSession />);
+    await render(<ShootingSession id="s1" />);
     fireEvent.press(await screen.findByLabelText('Made'));
     expect(await screen.findByText('Could not save that. Please try again.')).toBeTruthy();
   });
@@ -100,7 +100,7 @@ describe('ShootingSession screen', () => {
   it('asks for confirmation before ending, then returns home', async () => {
     mockRepo.getSession.mockResolvedValue(session(['made']));
     const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
-    await render(<ShootingSession />);
+    await render(<ShootingSession id="s1" />);
     fireEvent.press(await screen.findByLabelText('End session'));
     expect(mockRepo.endSession).not.toHaveBeenCalled();
     const buttons = alert.mock.calls[0][2] ?? [];
@@ -115,7 +115,7 @@ describe('ShootingSession shot zones', () => {
 
   it('starts on No zone, with only that chip selected', async () => {
     mockRepo.getSession.mockResolvedValue(session([]));
-    await render(<ShootingSession />);
+    await render(<ShootingSession id="s1" />);
     expect(await screen.findByLabelText('Shot zone for the next shots')).toBeTruthy();
     expect(zone('No zone')).toBeSelected();
     expect(zone('No zone')).toBeChecked();
@@ -125,7 +125,7 @@ describe('ShootingSession shot zones', () => {
 
   it('keeps the chosen zone for the next shots until it is changed', async () => {
     mockRepo.getSession.mockResolvedValue(session(['missed']));
-    await render(<ShootingSession />);
+    await render(<ShootingSession id="s1" />);
     await screen.findByLabelText('Made');
     await fireEvent.press(zone('Corner 3'));
     expect(zone('Corner 3')).toBeSelected();
@@ -152,7 +152,7 @@ describe('ShootingSession shot zones', () => {
 
   it('shows no zone breakdown while no shot has a zone', async () => {
     mockRepo.getSession.mockResolvedValue(session(['made', 'missed']));
-    await render(<ShootingSession />);
+    await render(<ShootingSession id="s1" />);
     await screen.findByLabelText('Made');
     expect(screen.queryByText('By zone')).toBeNull();
   });
@@ -161,7 +161,7 @@ describe('ShootingSession shot zones', () => {
     mockRepo.getSession.mockResolvedValue(
       session(['made', 'missed', 'made', 'missed'], ['paint', 'paint', 'top_three', null]),
     );
-    await render(<ShootingSession />);
+    await render(<ShootingSession id="s1" />);
     expect(await screen.findByText('By zone')).toBeTruthy();
     expect(screen.getByLabelText('Paint: 50%, 1 of 2 made')).toBeTruthy();
     expect(screen.getByLabelText('Top 3: 100%, 1 of 1 made')).toBeTruthy();
@@ -172,10 +172,39 @@ describe('ShootingSession shot zones', () => {
     mockRepo.getSession.mockResolvedValue(
       session(['made'], ['wing_three'], '2026-05-01T10:30:00.000Z'),
     );
-    await render(<ShootingSession />);
+    await render(<ShootingSession id="s1" />);
     expect(await screen.findByText('Session summary')).toBeTruthy();
     expect(screen.getByLabelText('Wing 3: 100%, 1 of 1 made')).toBeTruthy();
     expect(screen.queryByLabelText('Shot zone for the next shots')).toBeNull();
     expect(screen.queryByRole('radio')).toBeNull();
+  });
+});
+
+describe('ShootingSession layout', () => {
+  it('scrolls the stats and keeps the shot buttons fixed below them', async () => {
+    mockRepo.getSession.mockResolvedValue(session(['made', 'missed'], ['paint', 'paint']));
+    await render(<ShootingSession id="s1" />);
+    await screen.findByLabelText('Made');
+    const stats = screen.getByTestId('session-stats');
+    expect(within(stats).getByText('Shooting session')).toBeTruthy();
+    expect(within(stats).getByText('By zone')).toBeTruthy();
+    for (const label of [
+      'Shot zone for the next shots',
+      'Made',
+      'Missed',
+      'Undo last shot',
+      'End session',
+    ])
+      expect(within(stats).queryByLabelText(label)).toBeNull();
+    expect(screen.getByLabelText('Missed')).toBeTruthy();
+  });
+
+  it('keeps Done fixed below the scrolling summary of an ended session', async () => {
+    mockRepo.getSession.mockResolvedValue(session(['made'], [], '2026-05-01T10:30:00.000Z'));
+    await render(<ShootingSession id="s1" />);
+    const stats = await screen.findByTestId('session-stats');
+    expect(within(stats).getByText('Session summary')).toBeTruthy();
+    expect(within(stats).queryByLabelText('Done')).toBeNull();
+    expect(screen.getByLabelText('Done')).toBeTruthy();
   });
 });
