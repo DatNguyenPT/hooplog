@@ -71,6 +71,7 @@ const shot = (n: number) => ({
   source: 'manual',
   confidence: null,
   corrected: 0,
+  zone: null,
   ...stamps,
 });
 const BACKUP_TEXT = serializeBackup(

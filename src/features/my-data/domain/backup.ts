@@ -3,6 +3,7 @@ import {
   BACKUP_APP,
   BACKUP_FORMAT,
   backupSchema,
+  backupSchemaV1,
   type BackupData,
   type BackupFile,
 } from './backupSchema';
@@ -85,7 +86,8 @@ export function parseBackup(text: string): BackupFile {
   if (typeof json.format === 'number' && json.format > BACKUP_FORMAT) {
     throw new BackupError('newerVersion');
   }
-  const parsed = backupSchema.safeParse(json);
+  // A file from before shot zones is read too, as a file whose shots have no zone.
+  const parsed = (json.format === 1 ? backupSchemaV1 : backupSchema).safeParse(json);
   if (!parsed.success) throw new BackupError('damaged', { cause: parsed.error });
   if (!isConsistent(parsed.data.data)) throw new BackupError('damaged');
   return parsed.data;

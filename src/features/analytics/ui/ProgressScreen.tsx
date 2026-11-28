@@ -36,10 +36,13 @@ export function ProgressScreen() {
     ]);
     return { sessions, lifts };
   }, [analytics]);
-  const loadPeriod = useCallback(
-    async () => ({ key, inputs: await analytics.inputsBetween(fromIso, toIso) }),
-    [analytics, key, fromIso, toIso],
-  );
+  const loadPeriod = useCallback(async () => {
+    const [inputs, zonedShots] = await Promise.all([
+      analytics.inputsBetween(fromIso, toIso),
+      analytics.zonedShotsBetween(fromIso, toIso),
+    ]);
+    return { key, inputs, zonedShots };
+  }, [analytics, key, fromIso, toIso]);
   const bests = useLoad(loadBests);
   const logs = useLoad(loadPeriod);
 
@@ -71,6 +74,7 @@ export function ProgressScreen() {
         layout={layout}
         now={now}
         inputs={logsState.data.inputs}
+        zonedShots={logsState.data.zonedShots}
         sessions={bestsState.data.sessions}
         lifts={bestsState.data.lifts}
       />

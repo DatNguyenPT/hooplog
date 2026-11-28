@@ -3,6 +3,7 @@ import { useMemo } from 'react';
 
 import { newId, nowIso } from '@/shared/db/ids';
 import type { ShotResult } from '../domain/stats';
+import { isShotZone, type ShotZone, type ZonedShot } from '../domain/zones';
 
 export type SessionListItem = {
   id: string;
@@ -20,6 +21,8 @@ export type SessionDetail = {
   endedAt: string | null;
   /** Shots in the order they were taken. */
   results: ShotResult[];
+  /** The same shots with the zone each was taken from (null = no zone), in the same order. */
+  shots: ZonedShot[];
 };
 
 export interface ShootingRepository {
@@ -27,7 +30,8 @@ export interface ShootingRepository {
   /** Returns the open session if there is one, otherwise starts a new one. */
   startOrResumeSession(): Promise<string>;
   getSession(id: string): Promise<SessionDetail | null>;
-  addShot(sessionId: string, result: ShotResult): Promise<void>;
+  /** Records a shot; `zone` is where it was taken from, left out (or null) when the player chose none. */
+  addShot(sessionId: string, result: ShotResult, zone?: ShotZone | null): Promise<void>;
   /** Removes the most recent shot of the session (soft delete). */
   undoLastShot(sessionId: string): Promise<void>;
   /** Closes the session; a session with no shots is discarded. */
@@ -77,23 +81,29 @@ export function createShootingRepository(db: SQLiteDatabase): ShootingRepository
         [id],
       );
       if (!session) return null;
-      const shots = await db.getAllAsync<{ result: ShotResult }>(
-        'SELECT result FROM shot WHERE session_id = ? AND deleted_at IS NULL ORDER BY taken_at, rowid',
+      const rows = await db.getAllAsync<{ result: ShotResult; zone: string | null }>(
+        'SELECT result, zone FROM shot WHERE session_id = ? AND deleted_at IS NULL ORDER BY taken_at, rowid',
         [id],
       );
+      // The table's CHECK allows only known zones; anything else is read as no zone.
+      const shots = rows.map((s) => ({
+        result: s.result,
+        zone: isShotZone(s.zone) ? s.zone : null,
+      }));
       return {
         id: session.id,
         startedAt: session.started_at,
         endedAt: session.ended_at,
         results: shots.map((s) => s.result),
+        shots,
       };
     },
 
-    async addShot(sessionId, result) {
+    async addShot(sessionId, result, zone = null) {
       const now = nowIso();
       await db.runAsync(
-        'INSERT INTO shot (id, session_id, taken_at, result, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
-        [newId(), sessionId, now, result, now, now],
+        'INSERT INTO shot (id, session_id, taken_at, result, zone, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [newId(), sessionId, now, result, zone, now, now],
       );
     },
 

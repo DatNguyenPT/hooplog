@@ -2,6 +2,7 @@ import { useSQLiteContext, type SQLiteDatabase } from 'expo-sqlite';
 import { useMemo } from 'react';
 
 import type { ShotResult } from '@/features/shooting/domain/stats';
+import { isShotZone, type ZonedShot } from '@/features/shooting/domain/zones';
 import { toExercise, type ExerciseRow } from '@/features/workouts/data/exerciseRepository';
 import type { LiftBest, PeriodInputs, SessionResults } from '../domain/progress';
 
@@ -12,6 +13,8 @@ import type { LiftBest, PeriodInputs, SessionResults } from '../domain/progress'
 export interface AnalyticsRepository {
   /** Logs from `fromIso` up to, but not including, `toIso`, for the charts to bucket by local day or week. */
   inputsBetween(fromIso: string, toIso: string): Promise<PeriodInputs>;
+  /** Made and missed shots in the same window, with the zone each was taken from (null = none), for the zone breakdown. */
+  zonedShotsBetween(fromIso: string, toIso: string): Promise<ZonedShot[]>;
   /** The shots of every shooting session, oldest session first, for all-time shooting bests. */
   sessionResults(): Promise<SessionResults[]>;
   /** All-time best weight and reps per exercise, including exercises deleted since (history keeps them). */
@@ -55,6 +58,18 @@ export function createAnalyticsRepository(db: SQLiteDatabase): AnalyticsReposito
         sessionStarts: sessions.map((r) => r.started_at),
         sets: sets.map((r) => ({ loggedAt: r.logged_at, reps: r.reps, weightKg: r.weight_kg })),
       };
+    },
+
+    async zonedShotsBetween(fromIso, toIso) {
+      const rows = await db.getAllAsync<{ result: 'made' | 'missed'; zone: string | null }>(
+        `SELECT result, zone FROM shot
+         WHERE deleted_at IS NULL AND result IN ('made', 'missed')
+           AND taken_at >= ? AND taken_at < ?
+         ORDER BY taken_at, rowid`,
+        [fromIso, toIso],
+      );
+      // The table's CHECK allows only known zones; anything else is read as no zone.
+      return rows.map((r) => ({ result: r.result, zone: isShotZone(r.zone) ? r.zone : null }));
     },
 
     async sessionResults() {

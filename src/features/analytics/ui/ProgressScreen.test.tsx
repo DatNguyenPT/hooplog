@@ -8,6 +8,7 @@ import { ProgressScreen } from './ProgressScreen';
 
 const mockRepo: jest.Mocked<AnalyticsRepository> = {
   inputsBetween: jest.fn(),
+  zonedShotsBetween: jest.fn(),
   sessionResults: jest.fn(),
   liftBests: jest.fn(),
 };
@@ -123,6 +124,7 @@ beforeEach(() => {
   });
   jest.clearAllMocks();
   mockRepo.inputsBetween.mockImplementation(between(logs));
+  mockRepo.zonedShotsBetween.mockResolvedValue([]);
   mockRepo.sessionResults.mockResolvedValue(sessions);
   mockRepo.liftBests.mockResolvedValue(lifts);
 });
@@ -771,5 +773,40 @@ describe('Progress screen personal bests', () => {
       screen.getByLabelText('Longest make streak: — (In a row, within one session)'),
     ).toBeTruthy();
     expect(screen.getByLabelText('Squat: 100 kg')).toBeTruthy();
+  });
+});
+
+describe('Progress screen, by zone', () => {
+  it('hides the zone card when no shot in the period has a zone', async () => {
+    mockRepo.zonedShotsBetween.mockResolvedValue([
+      { result: 'made', zone: null },
+      { result: 'missed', zone: null },
+    ]);
+    await load();
+    expect(screen.queryByText('By zone')).toBeNull();
+  });
+
+  it('shows FG% and makes per zone for the period, with a no-zone row', async () => {
+    mockRepo.zonedShotsBetween.mockResolvedValue([
+      { result: 'made', zone: 'corner_three' },
+      { result: 'missed', zone: 'corner_three' },
+      { result: 'made', zone: 'paint' },
+      { result: 'missed', zone: null },
+    ]);
+    await load();
+    expect(screen.getByText('By zone')).toBeTruthy();
+    expect(screen.getByLabelText('Paint: 100% (1 of 1 shot)')).toBeTruthy();
+    expect(screen.getByLabelText('Corner 3: 50% (1 of 2 shots)')).toBeTruthy();
+    expect(screen.getByLabelText('No zone: 0% (0 of 1 shot)')).toBeTruthy();
+    expect(mockRepo.zonedShotsBetween).toHaveBeenCalledWith(
+      new Date(2026, 0, 5).toISOString(),
+      new Date(2026, 0, 12).toISOString(),
+    );
+  });
+
+  it('shows the error state when the zone query fails', async () => {
+    mockRepo.zonedShotsBetween.mockRejectedValueOnce(new Error('boom'));
+    await render(<ProgressScreen />);
+    expect(await screen.findByText('Something went wrong.')).toBeTruthy();
   });
 });

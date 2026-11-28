@@ -75,7 +75,8 @@ async function seed({ profiles, shooting, workouts, exercises, plans }: Phone) {
   const emptySession = await shooting.startOrResumeSession();
   await shooting.endSession(emptySession); // no shots, so the app deletes it
   const first = await shooting.startOrResumeSession();
-  for (const result of ['made', 'missed', 'made'] as const) await shooting.addShot(first, result);
+  for (const result of ['made', 'missed'] as const) await shooting.addShot(first, result, 'paint');
+  await shooting.addShot(first, 'made');
   await shooting.addShot(first, 'missed');
   await shooting.undoLastShot(first);
   await shooting.endSession(first);
@@ -206,6 +207,42 @@ describe('restoring a backup', () => {
     const target = await setup();
     await target.backup.restore(file);
     expect(parseBackup((await target.backup.exportBackup()).text)).toEqual(file);
+  });
+
+  it('carries each shot’s zone out and back in', async () => {
+    const file = await backedUp();
+    expect(file.format).toBe(2);
+    expect(file.data.shot.map((row) => row.zone).sort()).toEqual([null, null, 'paint', 'paint']);
+    const target = await setup();
+    await target.backup.restore(file);
+    const open = await target.shooting.getActiveSessionId();
+    const sessions = await target.shooting.listSessions(10);
+    const closed = sessions.find((s) => s.id !== open)!;
+    // The fake clock gives every shot the same time, so only the set of shots is compared.
+    const shots = (await target.shooting.getSession(closed.id))?.shots;
+    expect(shots).toHaveLength(3);
+    expect(shots).toEqual(
+      expect.arrayContaining([
+        { result: 'made', zone: 'paint' },
+        { result: 'missed', zone: 'paint' },
+        { result: 'made', zone: null },
+      ]),
+    );
+  });
+
+  it('restores a format 1 file, from before zones, with no zone on any shot', async () => {
+    const file = await backedUp();
+    const formatOne = {
+      ...file,
+      format: 1,
+      data: { ...file.data, shot: file.data.shot.map(({ zone: _zone, ...row }) => row) },
+    };
+    const target = await setup();
+    await target.backup.restore(parseBackup(JSON.stringify(formatOne)));
+    expect(count(target.sqlite, 'shot')).toBe(file.data.shot.length);
+    expect(
+      target.sqlite.prepare('SELECT COUNT(*) AS n FROM shot WHERE zone IS NOT NULL').get(),
+    ).toEqual({ n: 0 });
   });
 
   it('is read by the app’s own screens', async () => {

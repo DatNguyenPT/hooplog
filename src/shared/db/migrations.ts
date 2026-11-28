@@ -162,4 +162,12 @@ export const migrations: Migration[] = [
       CREATE UNIQUE INDEX idx_one_profile ON profile((1)) WHERE deleted_at IS NULL;
     `,
   },
+  {
+    version: 6,
+    sql: `
+      -- Where on the court a shot was taken from; optional, null = no zone chosen. Existing shots keep null.
+      -- The list is SHOT_ZONES in src/features/shooting/domain/zones.ts (docs/decisions/0014-shot-zones.md).
+      ALTER TABLE shot ADD COLUMN zone TEXT CHECK (zone IS NULL OR zone IN ('paint','free_throw','mid_range','corner_three','wing_three','top_three'));
+    `,
+  },
 ];

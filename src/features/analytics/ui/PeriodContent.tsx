@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
+import { summarizeByZone, type ZonedShot } from '@/features/shooting/domain/zones';
 import { useWorkoutLabels } from '@/features/workouts/ui/labels';
 import {
   formatDayOfMonth,
@@ -30,6 +31,7 @@ import {
 import { PeriodBars } from './PeriodBars';
 import { PeriodSummary } from './PeriodSummary';
 import { PersonalBests } from './PersonalBests';
+import { ZoneSummary } from './ZoneSummary';
 
 type ChartKind = Exclude<PeriodKind, 'day'>;
 
@@ -49,6 +51,8 @@ type Props = {
   now: Date;
   /** Logs inside the period. */
   inputs: PeriodInputs;
+  /** Made and missed shots inside the period with their zones, for the "By zone" card. */
+  zonedShots: ZonedShot[];
   /** All-time data for the personal bests. */
   sessions: SessionResults[];
   lifts: LiftBest[];
@@ -58,13 +62,22 @@ type Props = {
  * What the screen shows for one period: totals, charts (not for a single day) and the all-time bests.
  * With nothing logged yet it shows the empty state; with only this period quiet, a short note.
  */
-export function PeriodContent({ kind, layout, now, inputs, sessions, lifts: liftBests }: Props) {
+export function PeriodContent({
+  kind,
+  layout,
+  now,
+  inputs,
+  zonedShots,
+  sessions,
+  lifts: liftBests,
+}: Props) {
   const { t } = useTranslation();
   const theme = useTheme();
   const labels = useWorkoutLabels();
 
   const buckets = useMemo(() => buildBucketStats(inputs, layout), [inputs, layout]);
   const totals = useMemo(() => sumStats(buckets), [buckets]);
+  const zones = useMemo(() => summarizeByZone(zonedShots), [zonedShots]);
   const shooting = useMemo(() => shootingBests(sessions), [sessions]);
   const lifts = useMemo(() => liftRecords(liftBests, labels.exerciseName), [liftBests, labels]);
 
@@ -81,6 +94,7 @@ export function PeriodContent({ kind, layout, now, inputs, sessions, lifts: lift
       ) : (
         <>
           <PeriodSummary totals={totals} />
+          <ZoneSummary zones={zones} />
           {kind !== 'day' ? (
             <PeriodCharts kind={kind} layout={layout} buckets={buckets} now={now} />
           ) : null}
