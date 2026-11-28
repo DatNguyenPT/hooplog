@@ -13,7 +13,8 @@ jest.mock('@/features/history/data/historyRepository', () => ({
 }));
 
 /** Bumping this re-runs the focus effects, as coming back to the screen does. */
-const mockFocus: { refocus: () => void } = { refocus: () => {} };
+const mockFocusBumps = new Set<() => void>();
+const mockFocus = { refocus: () => mockFocusBumps.forEach((bump) => bump()) };
 
 jest.mock('expo-router', () => {
   const { useEffect, useState } = jest.requireActual('react');
@@ -21,7 +22,13 @@ jest.mock('expo-router', () => {
     router: { push: (...args: unknown[]) => mockPush(...args) },
     useFocusEffect: (effect: () => void) => {
       const [focus, setFocus] = useState(0);
-      mockFocus.refocus = () => setFocus((n: number) => n + 1);
+      useEffect(() => {
+        const bump = () => setFocus((n: number) => n + 1);
+        mockFocusBumps.add(bump);
+        return () => {
+          mockFocusBumps.delete(bump);
+        };
+      }, []);
       useEffect(effect, [effect, focus]);
     },
   };
