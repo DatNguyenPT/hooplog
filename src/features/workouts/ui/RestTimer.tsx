@@ -19,7 +19,7 @@ import { getRestLength, setRestLength } from './restLength';
 /** Often enough that the shown second never lags visibly; the time itself comes from the clock. */
 const TICK_MS = 250;
 
-/** Wall-clock time; read only in the tick and in tap handlers, never while rendering. */
+/** Wall-clock time; read in the tick, in tap handlers and once on mount, never on a re-render. */
 const readClock = () => Date.now();
 
 type Props = {
@@ -38,7 +38,9 @@ export function RestTimer({ startedAt, onDismiss }: Props) {
   const [lengthS, setLengthS] = useState(getRestLength);
   const [endsAt, setEndsAt] = useState(() => restEndsAt(startedAt, getRestLength()));
   const [now, setNow] = useState(startedAt);
-  const [done, setDone] = useState(false);
+  // Mounted again after the rest already ran out (the screen showed an error, then reloaded): show
+  // it as done without buzzing or announcing a second time.
+  const [done, setDone] = useState(() => remainingSeconds(endsAt, readClock()) === 0);
 
   useEffect(() => {
     if (done) return;

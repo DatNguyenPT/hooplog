@@ -142,6 +142,22 @@ describe('RestTimer', () => {
     expect(vibrateBriefly).not.toHaveBeenCalled();
   });
 
+  it('does not buzz again when mounted again after the rest ran out', async () => {
+    const startedAt = Date.now();
+    const { unmount } = await render(<RestTimer startedAt={startedAt} onDismiss={onDismiss} />);
+    await advance(60_000);
+    expect(vibrateBriefly).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      await unmount();
+    });
+    // The screen reloads (for example after an error) and mounts the same rest again.
+    await render(<RestTimer startedAt={startedAt} onDismiss={onDismiss} />);
+    expect(screen.getByText('Rest done')).toBeTruthy();
+    await advance(1000);
+    expect(vibrateBriefly).toHaveBeenCalledTimes(1);
+    expect(AccessibilityInfo.announceForAccessibility).toHaveBeenCalledTimes(1);
+  });
+
   it('stops ticking when it is unmounted', async () => {
     const { unmount } = await start();
     await act(async () => {

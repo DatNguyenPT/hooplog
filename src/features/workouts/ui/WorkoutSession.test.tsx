@@ -417,6 +417,28 @@ describe('WorkoutSession rest timer', () => {
     expect(screen.queryByRole('timer')).toBeNull();
   });
 
+  it('stops, without buzzing, when the workout is ended during the rest', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await openPlank();
+    await logPlank('45');
+    expect(await screen.findByRole('timer')).toBeTruthy();
+
+    mockRepo.getSession.mockResolvedValue(withSquats({ endedAt: '2026-05-01T10:10:05.000Z' }));
+    await fireEvent.press(screen.getByLabelText('End workout'));
+    const buttons = alert.mock.calls[0][2] ?? [];
+    await act(async () => {
+      buttons.find((b) => b.style === 'destructive')?.onPress?.();
+    });
+    await waitFor(() => expect(mockRepo.endSession).toHaveBeenCalledWith('w1'));
+    await screen.findByText('Workout summary');
+    expect(screen.queryByRole('timer')).toBeNull();
+
+    await advance(120_000);
+    expect(vibrateBriefly).not.toHaveBeenCalled();
+    expect(AccessibilityInfo.announceForAccessibility).not.toHaveBeenCalled();
+    alert.mockRestore();
+  });
+
   it('is not shown on a finished workout', async () => {
     mockRepo.getSession.mockResolvedValue(withSquats({ endedAt: '2026-05-01T10:45:30.000Z' }));
     await render(<WorkoutSession id="w1" />);
